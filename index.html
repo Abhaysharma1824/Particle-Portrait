@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
 <title>Particle Portrait</title>
 <style>
   :root { --acc:#7c5cff; --acc2:#22d3ee; --lime:#b6ff3b; --glass:rgba(255,255,255,.055); --line:rgba(255,255,255,.12); --mut:#9aa3b8; }
@@ -16,7 +17,7 @@
              font-size:26px; font-weight:800; opacity:0; transition:opacity .6s; z-index:4; pointer-events:none; }
   #caption small { display:block; font-size:14px; color:var(--lime); font-weight:600; }
 
-  #ctrl { position:absolute; top:12px; right:12px; z-index:6; display:none; gap:8px; }
+  #ctrl { position:absolute; top:12px; right:12px; z-index:6; display:none; gap:8px; flex-wrap:wrap; justify-content:flex-end; }
   #ctrl button { background:rgba(255,255,255,.12); color:#fff; border:1px solid var(--line); border-radius:20px;
                  padding:8px 14px; font-size:14px; cursor:pointer; backdrop-filter:blur(8px); }
   #ctrl button:hover { background:rgba(255,255,255,.25); }
@@ -123,14 +124,14 @@
       <div id="musicChoice" class="hide" style="display:none;flex-direction:column;gap:8px">
         <div class="hint" style="text-align:left">Where is your song?</div>
         <button class="opt" id="optDevice"><span class="ic">📁</span><span><b>From my device</b><small>Pick an audio file (mp3, m4a, wav…)</small></span></button>
-        <button class="opt" id="optLink"><span class="ic">🔗</span><span><b>From a web link</b><small>Paste a direct link to an audio file</small></span></button>
+        <button class="opt" id="optLink"><span class="ic">🔗</span><span><b>From a web link</b><small>YouTube, Spotify, SoundCloud or a direct audio link</small></span></button>
         <div class="chips"><button class="chip" id="cancelChoice">Cancel</button></div>
         <input type="file" id="musicInput" accept="audio/*,video/*" hidden>
       </div>
 
       <div id="linkBox" class="hide" style="display:none;flex-direction:column;gap:8px">
-        <div class="row"><input type="text" id="urlInput" placeholder="https://example.com/song.mp3"></div>
-        <div class="hint">Works with direct file links. YouTube, JioSaavn and Spotify links can't be played in a web page, so download the song you own and use “From my device”.</div>
+        <div class="row"><input type="text" id="urlInput" placeholder="https://youtu.be/… or https://example.com/song.mp3"></div>
+        <div class="hint">Works with direct file links.</div>
         <div class="chips"><button class="chip" id="urlBtn">Load song</button><button class="chip" id="cancelLink">Back</button></div>
       </div>
 
@@ -146,11 +147,14 @@
     <!-- 3. ANIMATION -->
     <section class="panel">
       <div class="head"><div class="num">3</div><h3>Animation</h3></div>
+      <div class="row"><span>Colours</span><select id="colorMode"><option value="orig" selected>Photo's original colours</option><option value="warm">Warm peach tint</option></select></div>
+      <div class="row"><span>Particles</span><select id="shape"><option value="sq" selected>Pixel squares (mosaic)</option><option value="dot">Round dots</option></select></div>
+      <div class="row"><span>Detail</span><input type="range" id="detail" min="40" max="160" value="90"><b id="detailV">90</b></div>
       <div class="row"><span>Speed</span><input type="range" id="speed" min="50" max="250" value="100"><b id="speedV">1.0×</b></div>
       <div class="row"><span>Final portrait</span>
         <label style="font-size:13px;color:#d6dbe8"><input type="checkbox" id="forever" checked style="accent-color:#7c5cff"> stay until I press Back</label></div>
       <div class="row" id="holdRow" style="opacity:.4"><span>Or hold for</span><input type="range" id="hold" min="3" max="120" value="15" disabled><b id="holdV">15s</b></div>
-      <div class="hint">The intro takes about 7s at 1× (3.7s at 2×, 14s at 0.5×).</div>
+      <div class="hint">More detail = finer pixels (slower on old phones). The intro takes about 7s at 1×.</div>
     </section>
 
     <button id="runBtn" disabled>✨ Run</button>
@@ -316,8 +320,8 @@ $('musicInput').addEventListener('change', e => {
 $('urlBtn').addEventListener('click', () => {
   const u = $('urlInput').value.trim();
   if (!/^https?:\/\//i.test(u)) return alert('Paste a full link starting with https://');
-  if (/youtube\.com|youtu\.be|jiosaavn\.com|spotify\.com/i.test(u))
-    return alert("That site doesn't allow its audio to be played in other pages.\nDownload the song you own and use “From my device”, or use a direct .mp3 link.");
+  if (/youtube\.com|youtu\.be|jiosaavn\.com|spotify\.com|soundcloud\.com/i.test(u))
+    return alert("That link could not be opened in the player. Check the link, or download the song you own and use “From my device”.");
   loadMusic(u, u.split('/').pop().split('?')[0] || 'online audio', false);
 });
 $('prevBtn').addEventListener('click', () => {
@@ -338,12 +342,15 @@ function clearMusic() {
 
 /* ================= ANIMATION SETTINGS ================= */
 $('speed').addEventListener('input', e => $('speedV').textContent = (e.target.value / 100).toFixed(1) + '×');
+$('detail').addEventListener('input', e => $('detailV').textContent = e.target.value);
 $('hold').addEventListener('input', e => $('holdV').textContent = e.target.value + 's');
 $('forever').addEventListener('change', e => {
   $('hold').disabled = e.target.checked; $('holdRow').style.opacity = e.target.checked ? .4 : 1;
 });
 
 /* ================= ANIMATION ================= */
+let colorMode = 'orig', shape = 'sq', DETAIL = 90;
+
 function buildTargets(im) {
   const maxH = H * 0.72, maxW = W * 0.9;
   const sc = Math.min(maxW / im.width, maxH / im.height);
@@ -354,14 +361,22 @@ function buildTargets(im) {
   oc.drawImage(im, 0, 0, dw, dh);
   const data = oc.getImageData(0, 0, dw, dh).data;
 
-  const step = Math.max(5, Math.round(Math.min(dw, dh) / 70));
+  const step = Math.max(3, Math.round(Math.min(dw, dh) / DETAIL));
   const px = (W - dw) / 2, py = (H - dh) / 2 + 10;
+  const cut = shape === 'sq' ? 0.05 : 0.16;
   const pts = [];
   for (let y = 0; y < dh; y += step) {
     for (let x = 0; x < dw; x += step) {
-      const i = (y * dw + x) * 4;
-      const lum = (0.299*data[i] + 0.587*data[i+1] + 0.114*data[i+2]) / 255;
-      if (lum > 0.16) pts.push({ x: px + x, y: py + y, r: Math.max(0.6, lum * step * 0.55), lum });
+      // average the colour of the whole cell so the mosaic is smooth and accurate
+      let r = 0, g = 0, b = 0, n = 0;
+      for (let yy = y; yy < Math.min(y + step, dh); yy++)
+        for (let xx = x; xx < Math.min(x + step, dw); xx++) {
+          const j = (yy * dw + xx) * 4; r += data[j]; g += data[j+1]; b += data[j+2]; n++;
+        }
+      r = Math.round(r / n); g = Math.round(g / n); b = Math.round(b / n);
+      const lum = (0.299*r + 0.587*g + 0.114*b) / 255;
+      if (lum > cut) pts.push({ x: px + x + step / 2, y: py + y + step / 2,
+        r: shape === 'sq' ? step * 0.52 : Math.max(0.6, lum * step * 0.55), lum, col: [r, g, b] });
     }
   }
   return pts;
@@ -375,7 +390,7 @@ function initParticles(targets) {
     const phi = Math.acos(1 - 2 * (k + .5) / N);
     const theta = Math.PI * (1 + Math.sqrt(5)) * (k + .5);
     return {
-      tx: t.x, ty: t.y, tr: t.r, lum: t.lum,
+      tx: t.x, ty: t.y, tr: t.r, lum: t.lum, col: t.col,
       sx: Math.sin(phi) * Math.cos(theta), sy: Math.sin(phi) * Math.sin(theta), sz: Math.cos(phi),
       ax: (Math.random() * 1.4 - .2) * W, ay: H * (0.15 + Math.random() * .7),
       seed: Math.random() * Math.PI * 2
@@ -421,14 +436,19 @@ function frame(now) {
       const arc = Math.sin(k * Math.PI) * 60;
       x = spX + (p.tx - spX) * k + Math.cos(p.seed) * arc;
       y = spY + (p.ty - spY) * k + Math.sin(p.seed) * arc;
-      r = spR + (p.tr - spR) * k; a = 0.9;
+      r = spR + (p.tr - spR) * k; a = 0.9 + 0.1 * k;
     } else {
-      const shimmer = 0.85 + 0.15 * Math.sin(real * 2.5 + p.seed * 5);
-      x = p.tx; y = p.ty; r = p.tr * shimmer; a = 0.95;
+      const shimmer = shape === 'sq' ? 1 : 0.85 + 0.15 * Math.sin(real * 2.5 + p.seed * 5);
+      x = p.tx; y = p.ty; r = p.tr * shimmer; a = 1;
     }
-    const L = Math.round(150 + 105 * p.lum);
-    ctx.fillStyle = `rgba(${L}, ${Math.round(L * 0.68)}, ${Math.round(L * 0.62)}, ${a})`;
-    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    if (colorMode === 'orig') {
+      ctx.fillStyle = `rgba(${p.col[0]}, ${p.col[1]}, ${p.col[2]}, ${a})`;
+    } else {
+      const L = Math.round(150 + 105 * p.lum);
+      ctx.fillStyle = `rgba(${L}, ${Math.round(L * 0.68)}, ${Math.round(L * 0.62)}, ${a})`;
+    }
+    if (shape === 'sq') ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    else { ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); }
   }
   requestAnimationFrame(frame);
 }
@@ -442,9 +462,10 @@ function startShow() {
   if (!srcImg) return;
   speed = $('speed').value / 100;
   forever = $('forever').checked; holdSecs = +$('hold').value;
+  colorMode = $('colorMode').value; shape = $('shape').value; DETAIL = +$('detail').value;
 
   outputCanvas = document.createElement('canvas');
-  outputCanvas.width = 600; outputCanvas.height = Math.round(600 * EH / EW);
+  outputCanvas.width = 800; outputCanvas.height = Math.round(800 * EH / EW);
   drawAdjusted(outputCanvas, outputCanvas.width, outputCanvas.height);   // cropped + adjusted photo
 
   initParticles(buildTargets(outputCanvas));
@@ -485,6 +506,250 @@ $('clearBtn').addEventListener('click', () => {
 });
 window.addEventListener('pagehide', wipeAll);
 window.addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+</script>
+<script>
+(() => {
+const $$ = id => document.getElementById(id), el = (t, a = {}, h = '') => Object.assign(document.createElement(t), a, { innerHTML: h });
+const css = el('style', {}, `
+#consent{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;padding:14px;background:rgba(3,4,10,.96);overflow-y:auto}
+#consent .box{width:min(520px,100%);background:#10131f;border:1px solid rgba(255,255,255,.14);border-radius:18px;padding:20px;display:flex;flex-direction:column;gap:10px;margin:auto}
+#consent h2{margin:0;font-size:22px}#consent ul{margin:0;padding-left:18px;font-size:13px;line-height:1.55;color:#cdd5e6}
+#consent label{font-size:13px;display:flex;gap:8px;align-items:flex-start;color:#fff}#consent input{accent-color:#7c5cff;margin-top:3px}
+.pbtn{border:none;border-radius:30px;padding:12px 18px;font-size:15px;font-weight:650;cursor:pointer;color:#fff;background:linear-gradient(135deg,#7c5cff,#22d3ee)}
+.pbtn:disabled{opacity:.35;cursor:default}.pbtn.alt{background:rgba(255,255,255,.1)}
+#extHolder{position:fixed;left:10px;bottom:10px;z-index:7;width:260px;display:none;border-radius:12px;overflow:hidden;box-shadow:0 6px 24px #000a}
+#extHolder iframe{width:100%;border:0;display:block}
+#privLink{align-self:center;background:none;border:none;color:#7f8aa6;font-size:12px;text-decoration:underline;cursor:pointer}
+#ctrl button.rec{color:#ff6b6b}`);
+document.head.appendChild(css);
+
+/* ================= 1. PRIVACY NOTICE + CONSENT ================= */
+const notice = `<ul>
+<li><b>Your photo stays on your device.</b> It is processed inside your browser only. This page has no upload feature, no database and no login.</li>
+<li><b>Nothing is saved.</b> No cookies, localStorage or analytics are used. Refreshing or closing the page erases the photo, crop and music from memory.</li>
+<li>Only the pixels are used, so hidden photo data (location, camera, date) is not kept.</li>
+<li><b>Music:</b> files from your device stay local. A direct audio link is fetched by your browser from that website. YouTube, Spotify and SoundCloud songs play through their <b>official embedded players</b>, which load from those companies and are governed by their privacy policies (they may see your IP address or set cookies). YouTube uses its privacy-enhanced mode.</li>
+<li><b>Recording:</b> the optional “Record” button saves a video to your own device only.</li>
+<li>The website host (GitHub Pages) may log normal visit data such as IP address; it never receives your photo.</li>
+<li><b>Your responsibility:</b> only use photos you own or have permission to use. Do not use photos of other people or children without their (or a guardian's) consent.</li></ul>`;
+function consent(first) {
+  const o = el('div', { id: 'consent' }, `<div class="box"><h2>🔒 Privacy &amp; consent</h2>${notice}
+   <label><input type="checkbox" id="cOk"> I am 18 or older (or have a guardian's permission), I own this photo or have permission from everyone in it, and I agree to it being processed in my browser as described above.</label>
+   <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="pbtn" id="cYes" disabled>I agree - continue</button>
+   <button class="pbtn alt" id="cNo">${first ? 'Decline' : 'Close'}</button>
+   ${first ? '' : '<button class="pbtn alt" id="cWipe">Withdraw consent &amp; erase everything</button>'}</div></div>`);
+  document.body.appendChild(o);
+  $$('cOk').onchange = e => $$('cYes').disabled = !e.target.checked;
+  $$('cYes').onclick = () => o.remove();
+  $$('cNo').onclick = () => first ? (o.querySelector('.box').innerHTML = '<h2>No problem</h2><p style="color:#cdd5e6">Without consent the app cannot be used. No data was collected. You can close this tab or refresh to review the notice again.</p>') : o.remove();
+  if ($$('cWipe')) $$('cWipe').onclick = () => location.reload();     // reload = everything wiped
+}
+consent(true);
+$$('card').appendChild(el('button', { id: 'privLink', textContent: 'Privacy & consent' }));
+$$('privLink').onclick = () => consent(false);
+
+/* ================= 2. MUSIC FROM YOUTUBE / SPOTIFY / SOUNDCLOUD ================= */
+const holder = el('div', { id: 'extHolder' }); document.body.appendChild(holder);
+let ext = null, vol = .9, mut = false;
+const loadScript = src => new Promise((res, rej) => { if (document.querySelector(`script[src="${src}"]`)) return res(); document.head.appendChild(el('script', { src, onload: res, onerror: () => rej(new Error('Could not load ' + src)) })); });
+
+function deactivate() {
+  if (!ext) return; try { ext.destroy(); } catch (e) {} ext = null;
+  ['paused', 'currentTime', 'muted', 'volume', 'play', 'pause'].forEach(k => delete audio[k]);
+  holder.innerHTML = ''; holder.style.display = 'none';
+}
+function activate(p, name) {
+  deactivate(); audio.pause(); ext = p; ext.paused = true;
+  Object.defineProperties(audio, {
+    paused: { get: () => ext ? ext.paused : true, configurable: true },
+    currentTime: { get: () => ext ? ext.time() : 0, set: v => ext && ext.seek(v), configurable: true },
+    muted: { get: () => mut, set: v => { mut = v; ext && ext.mute && ext.mute(v); }, configurable: true },
+    volume: { get: () => vol, set: v => { vol = v; ext && ext.vol && ext.vol(v * 100); }, configurable: true } });
+  audio.play = () => { ext && ext.play(); return Promise.resolve(); };
+  audio.pause = () => ext && ext.pause();
+  hasMusic = true;
+  const d = Math.max(1, Math.floor(ext.dur() || 240));
+  ['tStart', 'tEnd'].forEach(i => $$(i).max = d); $$('tStart').value = 0; $$('tEnd').value = d; syncTrim();
+  $$('musicName').textContent = name; musicStage('loaded'); holder.style.display = 'block';
+  const iv = setInterval(() => { if (!ext) return clearInterval(iv); const nd = Math.floor(ext.dur() || 0); if (nd > 1 && nd !== +$$('tEnd').max) { const wasEnd = +$$('tEnd').value >= +$$('tEnd').max; $$('tStart').max = $$('tEnd').max = nd; if (wasEnd) $$('tEnd').value = nd; syncTrim(); } }, 1500);
+}
+
+async function youtube(id) {
+  await loadScript('https://www.youtube.com/iframe_api');
+  await new Promise(r => window.YT && YT.Player ? r() : (window.onYouTubeIframeAPIReady = r));
+  holder.innerHTML = '<div id="ytP"></div>'; holder.style.display = 'block';
+  const p = await new Promise((res, rej) => { const pl = new YT.Player('ytP', { host: 'https://www.youtube-nocookie.com', width: 260, height: 146, videoId: id,
+    playerVars: { playsinline: 1, rel: 0, origin: location.origin }, events: { onReady: () => res(pl), onError: e => rej(new Error('YouTube blocked this video (code ' + e.data + '). Try another video.')),
+    onStateChange: e => { if (ext) ext.paused = e.data !== 1; } } }); });
+  await new Promise(r => { let n = 0; const t = setInterval(() => (p.getDuration() > 0 || ++n > 30) && (clearInterval(t), r()), 200); });
+  activate({ play: () => p.playVideo(), pause: () => p.pauseVideo(), seek: s => p.seekTo(s, true), time: () => p.getCurrentTime(), dur: () => p.getDuration(),
+    vol: v => p.setVolume(v), mute: m => m ? p.mute() : p.unMute(), destroy: () => p.destroy() }, p.getVideoData().title || 'YouTube audio');
+}
+async function spotify(type, id) {
+  await loadScript('https://open.spotify.com/embed/iframe-api/v1');
+  const api = await new Promise(r => window.SpotifyIframeApi ? r(window.SpotifyIframeApi) : (window.onSpotifyIframeApiReady = r));
+  holder.innerHTML = '<div id="spP"></div>'; holder.style.display = 'block';
+  const c = await new Promise(r => api.createController($$('spP'), { uri: `spotify:${type}:${id}`, width: 260, height: 152 }, r));
+  let pos = 0, dur = 0, paused = true;
+  c.addListener('playback_update', e => { pos = e.data.position / 1000; dur = e.data.duration / 1000; if (ext) ext.paused = e.data.isPaused; });
+  activate({ play: () => c.resume ? c.resume() : c.togglePlay(), pause: () => c.pause(), seek: s => c.seek(s), time: () => pos, dur: () => dur || 30, destroy: () => c.destroy() }, 'Spotify track (30s preview unless you are logged in to Spotify in this browser)');
+}
+async function soundcloud(url) {
+  await loadScript('https://w.soundcloud.com/player/api.js');
+  holder.innerHTML = `<iframe id="scP" height="130" allow="autoplay" src="https://w.soundcloud.com/player/?url=${encodeURIComponent(url)}&auto_play=false&visual=false"></iframe>`; holder.style.display = 'block';
+  const w = SC.Widget($$('scP')); let pos = 0, dur = 0;
+  await new Promise(r => w.bind(SC.Widget.Events.READY, r));
+  w.getDuration(d => dur = d / 1000); w.bind(SC.Widget.Events.PLAY_PROGRESS, e => pos = e.currentPosition / 1000);
+  w.bind(SC.Widget.Events.PLAY, () => ext && (ext.paused = false)); w.bind(SC.Widget.Events.PAUSE, () => ext && (ext.paused = true));
+  await new Promise(r => setTimeout(r, 600));
+  activate({ play: () => w.play(), pause: () => w.pause(), seek: s => w.seekTo(s * 1000), time: () => pos, dur: () => dur, vol: v => w.setVolume(v), destroy: () => { } }, 'SoundCloud track');
+}
+
+$$('urlBtn').addEventListener('click', async e => {             // runs BEFORE the page's own handler
+  const u = $$('urlInput').value.trim(); let m;
+  const yt = u.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/|live\/)|music\.youtube\.com\/watch\?(?:.*&)?v=)([\w-]{11})/);
+  const sp = u.match(/open\.spotify\.com\/(?:intl-[a-z]+\/)?(track|episode|album|playlist)\/([A-Za-z0-9]+)/);
+  const sc = /^https?:\/\/(www\.)?soundcloud\.com\//i.test(u);
+  if (!yt && !sp && !sc) return;                                // normal direct-audio links continue as before
+  e.stopImmediatePropagation(); e.preventDefault();
+  const b = $$('urlBtn'); b.disabled = true; b.textContent = 'Loading…';
+  try { yt ? await youtube(yt[1]) : sp ? await spotify(sp[1], sp[2]) : await soundcloud(u); }
+  catch (err) { deactivate(); alert(err.message || 'Could not load that song.'); }
+  b.disabled = false; b.textContent = 'Load song';
+}, true);
+['rmMusic', 'optDevice'].forEach(i => $$(i).addEventListener('click', deactivate));
+$$('musicInput').addEventListener('change', deactivate, true);
+const oldHint = [...document.querySelectorAll('#linkBox .hint')][0];
+if (oldHint) oldHint.innerHTML = 'Paste a <b>YouTube</b>, <b>Spotify</b> or <b>SoundCloud</b> link (plays through their official player, shown bottom-left), or a direct .mp3 link. Songs can\'t be downloaded from those sites; trimming works while they play. Spotify can\'t be muted from here.';
+
+/* ================= 3. STYLE, CAPTIONS, FULLSCREEN, RECORDING, SHORTCUTS ================= */
+const sec = el('section', { className: 'panel' }, `<div class="head"><div class="num">✦</div><h3>Style &amp; captions</h3><em>extras</em></div>
+ <div class="row"><span>Colour theme</span><select id="theme"><option value="none">No tint</option><option value="hue-rotate(150deg)">Aqua</option><option value="hue-rotate(230deg)">Violet</option><option value="hue-rotate(90deg) saturate(1.3)">Lime</option><option value="grayscale(1)">Mono</option></select></div>
+ <div class="row"><span>Intro text</span><input type="text" id="c1" placeholder="My brain at 2am"></div>
+ <div class="row"><span></span><input type="text" id="c2" placeholder="let's do something unnecessary.."></div>
+ <div class="row"><span>After morph</span><input type="text" id="c3" placeholder="And somehow"></div>
+ <div class="row"><span></span><input type="text" id="c4" placeholder="it turned interesting.."></div>
+ <div class="hint">Tint applies on top of the colours. Leave captions blank to keep the original text. Shortcuts while playing: M mute · F fullscreen · Esc back</div>`);
+$$('card').insertBefore(sec, $$('runBtn'));
+$$('theme').onchange = e => canvas.style.filter = e.target.value === 'none' ? '' : e.target.value;
+
+new MutationObserver(() => {                                   // swap in custom captions
+  const t = cap1.textContent, a = $$('c3').value.trim(), b = $$('c4').value.trim();
+  if (t === 'And somehow' && (a || b)) { cap1.textContent = a || 'And somehow'; cap2.textContent = b || 'it turned interesting..'; }
+  else if (t === 'My brain at 2am' && ($$('c1').value.trim() || $$('c2').value.trim())) { cap1.textContent = $$('c1').value.trim() || t; cap2.textContent = $$('c2').value.trim() || cap2.textContent; }
+}).observe(cap1, { childList: true, characterData: true, subtree: true });
+
+const fs = el('button', { textContent: '⛶ Fullscreen' }), rc = el('button', { className: 'rec', textContent: '⏺ Record' });
+ctrl.insertBefore(rc, ctrl.firstChild); ctrl.insertBefore(fs, ctrl.firstChild);
+fs.onclick = () => document.fullscreenElement ? document.exitFullscreen() : $$('wrap').requestFullscreen && $$('wrap').requestFullscreen();
+let rec = null, chunks = [];
+rc.onclick = () => {
+  if (rec) { rec.stop(); return; }
+  if (!window.MediaRecorder) return alert('Recording is not supported in this browser.');
+  rec = new MediaRecorder(canvas.captureStream(30), { mimeType: MediaRecorder.isTypeSupported('video/webm;codecs=vp9') ? 'video/webm;codecs=vp9' : 'video/webm' });
+  chunks = []; rec.ondataavailable = e => chunks.push(e.data);
+  rec.onstop = () => { const a = el('a', { href: URL.createObjectURL(new Blob(chunks, { type: 'video/webm' })), download: 'particle-portrait.webm' }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); rec = null; chunks = []; rc.textContent = '⏺ Record'; };
+  rec.start(); rc.textContent = '⏹ Stop & save';
+};
+addEventListener('keydown', e => {
+  if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName) || ctrl.style.display === 'none') return;
+  const k = e.key.toLowerCase();
+  if (k === 'm') $$('muteBtn').click(); else if (k === 'f') fs.click(); else if (k === 'escape') $$('backBtn').click();
+});
+addEventListener('pagehide', () => { deactivate(); if (rec) rec.stop(); });
+
+/* ================= 4. PHONE-STYLE CROP TOOL (free-form, any size) ================= */
+css.textContent += `
+#cropModal{position:fixed;inset:0;z-index:55;background:#000;display:none;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:12px}
+#kc{touch-action:none;border-radius:6px;max-width:100%}
+.kbar{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+.kbar button{background:rgba(255,255,255,.1);color:#fff;border:1px solid rgba(255,255,255,.18);border-radius:18px;padding:7px 14px;font-size:13px;cursor:pointer}
+.kbar button.on{background:#7c5cff;border-color:#7c5cff}.kbar button.go{background:linear-gradient(135deg,#7c5cff,#22d3ee);border:none;font-weight:700}`;
+const modal = el('div', { id: 'cropModal' }, `<div class="kbar" id="kRatios"></div><canvas id="kc"></canvas>
+ <div class="kbar"><button id="kRot">⟳ Rotate</button><button id="kReset">Reset</button><button id="kCancel">Cancel</button><button class="go" id="kDone">✓ Done</button></div>
+ <div class="hint" style="color:#9aa3b8;font-size:12px">Drag the corners or edges to resize · drag inside to move</div>`);
+document.body.appendChild(modal);
+const kc = $$('kc'), kx = kc.getContext('2d');
+const RATIOS = [['Free', 0], ['Original', -1], ['1:1', 1], ['4:3', 4 / 3], ['3:4', 3 / 4], ['16:9', 16 / 9], ['9:16', 9 / 16], ['3:2', 1.5], ['2:3', 2 / 3]];
+let base = null, s = 1, dw = 0, dh = 0, rect = null, ar = 0, orig = null, mode = null, st0 = null, p0 = null;
+const MIN = 40;
+$$('kRatios').innerHTML = RATIOS.map((r, i) => `<button data-i="${i}">${r[0]}</button>`).join('');
+
+function fitView() {
+  s = Math.min(Math.min(innerWidth * .94, 640) / base.width, (innerHeight - 150) / base.height);
+  dw = Math.round(base.width * s); dh = Math.round(base.height * s);
+  const d = devicePixelRatio || 1; kc.width = dw * d; kc.height = dh * d; kc.style.width = dw + 'px'; kc.style.height = dh + 'px'; kx.setTransform(d, 0, 0, d, 0, 0);
+}
+function resetRect() { rect = { x: 0, y: 0, w: dw, h: dh }; setRatio(0); }
+function setRatio(i) {
+  const v = RATIOS[i][1]; ar = v === -1 ? base.width / base.height : v;
+  document.querySelectorAll('#kRatios button').forEach((b, j) => b.classList.toggle('on', j === i));
+  if (ar) { let W = rect.w, H = rect.h; if (W / H > ar) W = H * ar; else H = W / ar; const cx = rect.x + rect.w / 2, cy = rect.y + rect.h / 2; rect = { x: cx - W / 2, y: cy - H / 2, w: W, h: H }; }
+  draw();
+}
+function draw() {
+  kx.clearRect(0, 0, dw, dh); kx.drawImage(base, 0, 0, dw, dh);
+  const { x, y, w, h } = rect; kx.fillStyle = 'rgba(0,0,0,.62)';
+  kx.fillRect(0, 0, dw, y); kx.fillRect(0, y + h, dw, dh - y - h); kx.fillRect(0, y, x, h); kx.fillRect(x + w, y, dw - x - w, h);
+  kx.strokeStyle = '#fff'; kx.lineWidth = 1.5; kx.strokeRect(x, y, w, h);
+  kx.lineWidth = .6; kx.strokeStyle = 'rgba(255,255,255,.45)'; kx.beginPath();
+  for (let i = 1; i < 3; i++) { kx.moveTo(x + w * i / 3, y); kx.lineTo(x + w * i / 3, y + h); kx.moveTo(x, y + h * i / 3); kx.lineTo(x + w, y + h * i / 3); } kx.stroke();
+  kx.fillStyle = '#fff'; handles().forEach(([n, hx, hy]) => { const c = n.length === 2; kx.fillRect(hx - (c ? 7 : n === 'n' || n === 's' ? 14 : 3), hy - (c ? 7 : n === 'n' || n === 's' ? 3 : 14), c ? 14 : n === 'n' || n === 's' ? 28 : 6, c ? 14 : n === 'n' || n === 's' ? 6 : 28); });
+  kx.font = '12px system-ui'; kx.fillStyle = '#fff'; kx.fillText(Math.round(w / s) + ' × ' + Math.round(h / s), x + 6, Math.max(14, y - 6));
+}
+function handles() { const { x, y, w, h } = rect; return [['nw', x, y], ['n', x + w / 2, y], ['ne', x + w, y], ['e', x + w, y + h / 2], ['se', x + w, y + h], ['s', x + w / 2, y + h], ['sw', x, y + h], ['w', x, y + h / 2]]; }
+const pt = e => { const r = kc.getBoundingClientRect(); return [(e.clientX - r.left) * dw / r.width, (e.clientY - r.top) * dh / r.height]; };
+function hit(px, py) {
+  let best = null, bd = 26; for (const [n, hx, hy] of handles()) { const d = Math.hypot(px - hx, py - hy); if (d < bd) { bd = d; best = n; } }
+  if (best) return best; const { x, y, w, h } = rect; return px > x && px < x + w && py > y && py < y + h ? 'move' : null;
+}
+kc.addEventListener('pointerdown', e => { const [px, py] = pt(e); mode = hit(px, py); if (!mode) return; kc.setPointerCapture(e.pointerId); st0 = { ...rect }; p0 = [px, py]; });
+kc.addEventListener('pointermove', e => {
+  const [px, py] = pt(e);
+  if (!mode) { const m = hit(px, py); kc.style.cursor = !m ? 'default' : m === 'move' ? 'move' : m + '-resize'; return; }
+  if (mode === 'move') { rect.x = clamp(st0.x + px - p0[0], 0, dw - st0.w); rect.y = clamp(st0.y + py - p0[1], 0, dh - st0.h); return draw(); }
+  let l = st0.x, t = st0.y, r = st0.x + st0.w, b = st0.y + st0.h;
+  if (mode.includes('w')) l = clamp(px, 0, r - MIN); if (mode.includes('e')) r = clamp(px, l + MIN, dw);
+  if (mode.includes('n')) t = clamp(py, 0, b - MIN); if (mode.includes('s')) b = clamp(py, t + MIN, dh);
+  if (ar) {
+    let W = r - l, H = b - t; if (mode === 'n' || mode === 's') W = H * ar; else H = W / ar;
+    const ax = mode.includes('w') ? st0.x + st0.w : mode.includes('e') ? st0.x : st0.x + st0.w / 2;
+    const ay = mode.includes('n') ? st0.y + st0.h : mode.includes('s') ? st0.y : st0.y + st0.h / 2;
+    const aw = mode.includes('w') ? ax : mode.includes('e') ? dw - ax : 2 * Math.min(ax, dw - ax);
+    const ah = mode.includes('n') ? ay : mode.includes('s') ? dh - ay : 2 * Math.min(ay, dh - ay);
+    const f = Math.min(1, aw / W, ah / H); W *= f; H *= f;
+    l = mode.includes('w') ? ax - W : mode.includes('e') ? ax : ax - W / 2; r = l + W;
+    t = mode.includes('n') ? ay - H : mode.includes('s') ? ay : ay - H / 2; b = t + H;
+  }
+  rect = { x: l, y: t, w: r - l, h: b - t }; draw();
+});
+['pointerup', 'pointercancel'].forEach(t => kc.addEventListener(t, () => mode = null));
+$$('kRatios').onclick = e => e.target.dataset.i !== undefined && setRatio(+e.target.dataset.i);
+$$('kReset').onclick = resetRect;
+$$('kRot').onclick = () => { const n = el('canvas'); n.width = base.height; n.height = base.width; const c = n.getContext('2d'); c.translate(n.width, 0); c.rotate(Math.PI / 2); c.drawImage(base, 0, 0); base = n; fitView(); resetRect(); };
+$$('kCancel').onclick = () => modal.style.display = 'none';
+$$('kDone').onclick = () => {
+  const o = el('canvas'), W = Math.max(1, Math.round(rect.w / s)), H = Math.max(1, Math.round(rect.h / s));
+  o.width = W; o.height = H; o.getContext('2d').drawImage(base, rect.x / s, rect.y / s, rect.w / s, rect.h / s, 0, 0, W, H);
+  srcImg = o;                                                   // the editor now works on the cropped picture
+  let op = [...aspectEl.options].find(x => x.dataset.crop); if (!op) { op = el('option'); op.dataset.crop = 1; aspectEl.insertBefore(op, aspectEl.firstChild); }
+  op.value = (W / H).toFixed(4); op.textContent = `Your crop ${W}×${H}`; aspectEl.value = op.value;
+  setAspect(); resetAdjust(); modal.style.display = 'none';
+};
+function openCrop() {
+  if (!orig) return; const m = Math.min(1, 2400 / Math.max(orig.naturalWidth || orig.width, orig.naturalHeight || orig.height));
+  base = el('canvas'); base.width = Math.round((orig.naturalWidth || orig.width) * m); base.height = Math.round((orig.naturalHeight || orig.height) * m);
+  base.getContext('2d').drawImage(orig, 0, 0, base.width, base.height);
+  modal.style.display = 'flex'; fitView(); resetRect();
+}
+$$('photoInput').addEventListener('change', () => {              // open the cropper as soon as the photo has loaded
+  const t = setInterval(() => { if (srcImg && srcImg !== orig) { clearInterval(t); orig = srcImg; openCrop(); } }, 50); setTimeout(() => clearInterval(t), 5000);
+});
+const cb = el('button', { className: 'chip', textContent: '✂ Crop photo' }); $$('resetBtn').parentNode.appendChild(cb); cb.onclick = openCrop;
+$$('clearBtn').addEventListener('click', () => { orig = null; modal.style.display = 'none'; });
+addEventListener('pagehide', () => { orig = base = null; });
+})();
+
 </script>
 </body>
 </html>
