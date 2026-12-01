@@ -6,35 +6,75 @@
 <meta name="robots" content="noindex">
 <title>Particle Portrait</title>
 <style>
+  :root { --acc:#7c5cff; --acc2:#22d3ee; --lime:#b6ff3b; --glass:rgba(255,255,255,.055); --line:rgba(255,255,255,.12); --mut:#9aa3b8; }
+  * { box-sizing:border-box; }
   html, body { margin:0; height:100%; background:#000; color:#fff;
-               font-family: system-ui, sans-serif; overflow:hidden; }
+               font-family: system-ui, -apple-system, "Segoe UI", sans-serif; overflow:hidden; }
   #wrap { position:relative; width:100%; height:100%; }
   #c { position:absolute; inset:0; width:100%; height:100%; }
   #caption { position:absolute; top:6%; width:100%; text-align:center;
-             font-size:26px; font-weight:800; opacity:0; transition:opacity .6s; z-index:4; }
-  #caption small { display:block; font-size:14px; color:#b6ff3b; font-weight:600; }
+             font-size:26px; font-weight:800; opacity:0; transition:opacity .6s; z-index:4; pointer-events:none; }
+  #caption small { display:block; font-size:14px; color:var(--lime); font-weight:600; }
 
-  #ui { position:absolute; inset:0; z-index:5; display:flex; flex-direction:column;
-        align-items:center; justify-content:center; gap:10px; padding:12px;
-        background:rgba(0,0,0,.88); overflow-y:auto; }
-  .pick { display:inline-block; background:#222; border:1px solid #555; border-radius:20px;
-          padding:8px 18px; cursor:pointer; font-size:14px; }
-  .pick:hover { background:#333; }
-  .fname { color:#999; font-size:12px; margin:0 6px; }
-  #editor { display:none; flex-direction:column; align-items:center; gap:6px; }
-  #ec { width:min(300px,70vw); aspect-ratio:3/4; background:#111; border:2px solid #1a73e8;
-        border-radius:8px; touch-action:none; cursor:grab; }
+  #ctrl { position:absolute; top:12px; right:12px; z-index:6; display:none; gap:8px; }
+  #ctrl button { background:rgba(255,255,255,.12); color:#fff; border:1px solid var(--line); border-radius:20px;
+                 padding:8px 14px; font-size:14px; cursor:pointer; backdrop-filter:blur(8px); }
+  #ctrl button:hover { background:rgba(255,255,255,.25); }
+
+  /* ---------- start page ---------- */
+  #ui { position:absolute; inset:0; z-index:5; display:flex; overflow-y:auto; padding:22px 14px 40px;
+        background: radial-gradient(60% 45% at 15% 0%, rgba(124,92,255,.35), transparent 70%),
+                    radial-gradient(55% 45% at 95% 100%, rgba(34,211,238,.25), transparent 70%), #05060d; }
+  #card { margin:auto; width:min(400px,100%); display:flex; flex-direction:column; gap:14px; }
+  header { text-align:center; padding-bottom:4px; }
+  h1 { margin:0; font-size:34px; font-weight:800; letter-spacing:-.5px;
+       background:linear-gradient(90deg,#fff,var(--acc2) 55%,var(--acc)); -webkit-background-clip:text; background-clip:text; color:transparent; }
+  header p { margin:6px 0 0; color:var(--mut); font-size:14px; }
+
+  .panel { background:var(--glass); border:1px solid var(--line); border-radius:18px; padding:14px;
+           backdrop-filter:blur(14px); display:flex; flex-direction:column; gap:10px;
+           box-shadow:0 10px 30px rgba(0,0,0,.35); }
+  .head { display:flex; align-items:center; gap:10px; }
+  .num { width:24px; height:24px; border-radius:50%; background:linear-gradient(135deg,var(--acc),var(--acc2));
+         display:grid; place-items:center; font-size:12px; font-weight:700; flex-shrink:0; }
+  .head h3 { margin:0; font-size:15px; font-weight:650; }
+  .head em { margin-left:auto; font-style:normal; font-size:11px; color:var(--mut); border:1px solid var(--line); border-radius:10px; padding:2px 8px; }
+
+  .drop { display:flex; flex-direction:column; align-items:center; gap:4px; padding:22px 12px; cursor:pointer;
+          border:1.5px dashed rgba(255,255,255,.28); border-radius:14px; text-align:center; transition:.2s; }
+  .drop:hover { border-color:var(--acc2); background:rgba(34,211,238,.07); }
+  .drop .ic { font-size:28px; } .drop b { font-size:14px; } .drop small { color:var(--mut); font-size:12px; word-break:break-all; }
+
+  .opt { display:flex; align-items:center; gap:12px; width:100%; text-align:left; cursor:pointer; color:#fff;
+         background:rgba(255,255,255,.05); border:1px solid var(--line); border-radius:14px; padding:12px; transition:.2s; font:inherit; }
+  .opt:hover { border-color:var(--acc); background:rgba(124,92,255,.14); transform:translateY(-1px); }
+  .opt .ic { font-size:24px; } .opt b { display:block; font-size:14px; } .opt small { color:var(--mut); font-size:12px; }
+  .addBtn { width:100%; justify-content:center; border-style:dashed; font-size:14px; font-weight:600; }
+
+  #ec { width:min(250px,64vw); align-self:center; background:#111; border:2px solid var(--acc);
+        border-radius:12px; touch-action:none; cursor:grab; box-shadow:0 0 28px rgba(124,92,255,.35); }
   #ec:active { cursor:grabbing; }
-  .hint { font-size:12px; color:#aaa; }
-  .row { display:flex; align-items:center; gap:8px; font-size:13px; width:min(300px,80vw); }
-  .row span { width:78px; } .row input { flex:1; }
-  .small { background:none; color:#9ab; border:1px solid #456; border-radius:14px;
-           padding:4px 12px; font-size:12px; cursor:pointer; }
-  #runBtn { background:#1a73e8; color:#fff; border:none; border-radius:30px;
-            padding:14px 46px; font-size:20px; font-weight:600; cursor:pointer;
-            box-shadow:0 4px 18px rgba(26,115,232,.55); margin-top:6px; }
-  #runBtn:hover { background:#1666d0; }
-  #runBtn:disabled { opacity:.4; cursor:default; box-shadow:none; }
+  .hint { font-size:12px; color:var(--mut); text-align:center; line-height:1.4; }
+  .row { display:flex; align-items:center; gap:10px; font-size:13px; width:100%; }
+  .row > span { width:84px; flex-shrink:0; color:#d6dbe8; } .row b { width:44px; text-align:right; font-weight:500; color:var(--acc2); font-size:12px; }
+  input[type=range] { flex:1; min-width:0; accent-color:var(--acc); height:4px; }
+  select, input[type=text] { background:rgba(255,255,255,.08); color:#fff; border:1px solid var(--line); border-radius:10px;
+          padding:8px 10px; font-size:13px; outline:none; flex:1; min-width:0; }
+  select option { background:#14172a; }
+  input[type=text]:focus, select:focus { border-color:var(--acc2); }
+  .chip { background:rgba(255,255,255,.07); color:#cdd5e6; border:1px solid var(--line); border-radius:14px;
+          padding:6px 14px; font-size:12px; cursor:pointer; transition:.2s; }
+  .chip:hover { background:rgba(255,255,255,.16); }
+  .chips { display:flex; gap:8px; flex-wrap:wrap; justify-content:center; }
+  .hide { display:none !important; }
+  .song { font-size:13px; color:var(--lime); text-align:center; word-break:break-all; }
+
+  #runBtn { background:linear-gradient(135deg,var(--acc),var(--acc2)); color:#fff; border:none; border-radius:40px;
+            padding:16px; font-size:19px; font-weight:700; cursor:pointer; width:100%;
+            box-shadow:0 8px 28px rgba(124,92,255,.5); transition:.2s; }
+  #runBtn:hover { transform:translateY(-2px); box-shadow:0 12px 34px rgba(34,211,238,.45); }
+  #runBtn:disabled { opacity:.35; cursor:default; box-shadow:none; transform:none; }
+  #clearBtn { align-self:center; }
 </style>
 </head>
 <body>
@@ -42,38 +82,86 @@
   <canvas id="c"></canvas>
   <div id="caption"><span id="cap1"></span><small id="cap2"></small></div>
 
-  <div id="ui">
-    <div>
-      <label class="pick">1. Choose photo<input type="file" id="photoInput" accept="image/*" hidden></label>
-      <label class="pick">Add music (optional)<input type="file" id="musicInput" accept="audio/*" hidden></label>
-    </div>
-    <div><span class="fname" id="photoName">no photo selected</span>
-         <span class="fname" id="musicName">no music</span></div>
-
-    <div id="editor">
-      <canvas id="ec" width="300" height="400"></canvas>
-      <div class="hint">Drag to move the photo, use the sliders to adjust</div>
-      <div class="row"><span>Zoom</span><input type="range" id="zoom" min="50" max="400" value="100"></div>
-      <div class="row"><span>Brightness</span><input type="range" id="bri" min="40" max="200" value="100"></div>
-      <div class="row"><span>Contrast</span><input type="range" id="con" min="40" max="220" value="100"></div>
-      <div>
-        <button class="small" id="resetBtn">Reset</button>
-        <button class="small" id="clearBtn">Clear photo &amp; music</button>
-      </div>
-    </div>
-
-    <button id="runBtn" disabled>Run</button>
+  <div id="ctrl">
+    <button id="muteBtn" title="Mute / unmute">🔊 Sound on</button>
+    <button id="replayBtn">↻ Replay</button>
+    <button id="backBtn">✕ Back</button>
   </div>
+
+  <div id="ui"><div id="card">
+    <header><h1>Particle Portrait</h1><p>Turn any photo into a living cloud of particles</p></header>
+
+    <!-- 1. PHOTO -->
+    <section class="panel">
+      <div class="head"><div class="num">1</div><h3>Your photo</h3></div>
+      <label class="drop"><span class="ic">🖼️</span><b>Tap to choose a photo</b><small id="photoName">no photo selected</small>
+        <input type="file" id="photoInput" accept="image/*" hidden></label>
+      <div id="editor" class="hide" style="display:none;flex-direction:column;gap:10px">
+        <div class="row"><span>Crop shape</span>
+          <select id="aspect">
+            <option value="0.75">Portrait 3:4</option>
+            <option value="1">Square 1:1</option>
+            <option value="1.3333">Landscape 4:3</option>
+            <option value="0.5625">Tall 9:16</option>
+            <option value="1.7778">Wide 16:9</option>
+          </select></div>
+        <canvas id="ec" width="300" height="400"></canvas>
+        <div class="hint">Drag to reposition, scroll or use the slider to zoom. What's inside the frame is your crop.</div>
+        <div class="row"><span>Zoom</span><input type="range" id="zoom" min="50" max="400" value="100"></div>
+        <div class="row"><span>Brightness</span><input type="range" id="bri" min="40" max="200" value="100"></div>
+        <div class="row"><span>Contrast</span><input type="range" id="con" min="40" max="220" value="100"></div>
+        <div class="chips"><button class="chip" id="resetBtn">Reset adjustments</button></div>
+      </div>
+    </section>
+
+    <!-- 2. MUSIC -->
+    <section class="panel">
+      <div class="head"><div class="num">2</div><h3>Soundtrack</h3><em>optional</em></div>
+
+      <button class="opt addBtn" id="addMusic">🎵&nbsp; Add a song</button>
+
+      <div id="musicChoice" class="hide" style="display:none;flex-direction:column;gap:8px">
+        <div class="hint" style="text-align:left">Where is your song?</div>
+        <button class="opt" id="optDevice"><span class="ic">📁</span><span><b>From my device</b><small>Pick an audio file (mp3, m4a, wav…)</small></span></button>
+        <button class="opt" id="optLink"><span class="ic">🔗</span><span><b>From a web link</b><small>Paste a direct link to an audio file</small></span></button>
+        <div class="chips"><button class="chip" id="cancelChoice">Cancel</button></div>
+        <input type="file" id="musicInput" accept="audio/*,video/*" hidden>
+      </div>
+
+      <div id="linkBox" class="hide" style="display:none;flex-direction:column;gap:8px">
+        <div class="row"><input type="text" id="urlInput" placeholder="https://example.com/song.mp3"></div>
+        <div class="hint">Works with direct file links. YouTube, JioSaavn and Spotify links can't be played in a web page, so download the song you own and use “From my device”.</div>
+        <div class="chips"><button class="chip" id="urlBtn">Load song</button><button class="chip" id="cancelLink">Back</button></div>
+      </div>
+
+      <div id="trimBox" class="hide" style="display:none;flex-direction:column;gap:10px">
+        <div class="song">🎶 <span id="musicName">no music</span></div>
+        <div class="row"><span>Start at</span><input type="range" id="tStart" min="0" max="100" step="0.1" value="0"><b id="tStartV">0:00</b></div>
+        <div class="row"><span>End at</span><input type="range" id="tEnd" min="0" max="100" step="0.1" value="100"><b id="tEndV">0:00</b></div>
+        <div class="row"><span>Volume</span><input type="range" id="vol" min="0" max="100" value="90"><b id="volV">90%</b></div>
+        <div class="chips"><button class="chip" id="prevBtn">▶ Preview clip</button><button class="chip" id="rmMusic">Remove song</button></div>
+      </div>
+    </section>
+
+    <!-- 3. ANIMATION -->
+    <section class="panel">
+      <div class="head"><div class="num">3</div><h3>Animation</h3></div>
+      <div class="row"><span>Speed</span><input type="range" id="speed" min="50" max="250" value="100"><b id="speedV">1.0×</b></div>
+      <div class="row"><span>Final portrait</span>
+        <label style="font-size:13px;color:#d6dbe8"><input type="checkbox" id="forever" checked style="accent-color:#7c5cff"> stay until I press Back</label></div>
+      <div class="row" id="holdRow" style="opacity:.4"><span>Or hold for</span><input type="range" id="hold" min="3" max="120" value="15" disabled><b id="holdV">15s</b></div>
+      <div class="hint">The intro takes about 7s at 1× (3.7s at 2×, 14s at 0.5×).</div>
+    </section>
+
+    <button id="runBtn" disabled>✨ Run</button>
+    <button class="chip" id="clearBtn">Clear photo &amp; music</button>
+  </div></div>
 </div>
 
 <script>
-const canvas = document.getElementById('c');
-const ctx = canvas.getContext('2d');
-const btn = document.getElementById('runBtn');
-const ui = document.getElementById('ui');
-const cap = document.getElementById('caption');
-const cap1 = document.getElementById('cap1');
-const cap2 = document.getElementById('cap2');
+const $ = id => document.getElementById(id);
+const canvas = $('c'), ctx = canvas.getContext('2d');
+const btn = $('runBtn'), ui = $('ui'), cap = $('caption'), cap1 = $('cap1'), cap2 = $('cap2'), ctrl = $('ctrl');
 let W, H, DPR;
 
 function resize() {
@@ -87,18 +175,23 @@ resize();
 
 const ease = t => t < .5 ? 4*t*t*t : 1 - Math.pow(-2*t + 2, 3) / 2;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const fmt = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
+const show = (id, on) => { const e = $(id); e.classList.toggle('hide', !on); e.style.display = on ? 'flex' : 'none'; };
 
-/* ================= PHOTO EDITOR (all in browser memory) ================= */
-const EW = 300, EH = 400;
-const ec = document.getElementById('ec');
+/* ================= PHOTO EDITOR + CROP (all in browser memory) ================= */
+const EW = 300; let EH = 400;
+const ec = $('ec');
 const ectx = ec.getContext('2d', { willReadFrequently: true });
-const zoomEl = document.getElementById('zoom');
-const briEl = document.getElementById('bri');
-const conEl = document.getElementById('con');
+const zoomEl = $('zoom'), briEl = $('bri'), conEl = $('con'), aspectEl = $('aspect');
 
-let srcImg = null, srcUrl = null, musicUrl = null;
-let ox = 0, oy = 0;            // pan offset (in editor pixels)
-let outputCanvas = null;       // final cropped+adjusted image used by the animation
+let srcImg = null, srcUrl = null;
+let ox = 0, oy = 0, outputCanvas = null;
+
+function setAspect() {
+  EH = Math.round(EW / parseFloat(aspectEl.value));
+  ec.width = EW; ec.height = EH;
+  ec.style.aspectRatio = EW + '/' + EH;
+}
 
 function drawAdjusted(target, w, h) {
   const k = w / EW;
@@ -113,18 +206,16 @@ function drawAdjusted(target, w, h) {
   const bri = briEl.value / 100, con = conEl.value / 100;
   if (bri !== 1 || con !== 1) {
     const id = c.getImageData(0, 0, w, h), d = id.data;
-    for (let i = 0; i < d.length; i += 4) {
-      for (let j = 0; j < 3; j++) {
+    for (let i = 0; i < d.length; i += 4)
+      for (let j = 0; j < 3; j++)
         d[i + j] = clamp(((d[i + j] - 128) * con + 128) * bri, 0, 255);
-      }
-    }
     c.putImageData(id, 0, 0);
   }
 }
 const redraw = () => drawAdjusted(ec, EW, EH);
 [zoomEl, briEl, conEl].forEach(el => el.addEventListener('input', redraw));
+aspectEl.addEventListener('change', () => { setAspect(); ox = oy = 0; redraw(); });
 
-// drag to pan
 let drag = null;
 ec.addEventListener('pointerdown', e => {
   ec.setPointerCapture(e.pointerId);
@@ -145,9 +236,9 @@ ec.addEventListener('wheel', e => {
 }, { passive: false });
 
 function resetAdjust() { ox = oy = 0; zoomEl.value = 100; briEl.value = 100; conEl.value = 100; redraw(); }
-document.getElementById('resetBtn').addEventListener('click', resetAdjust);
+$('resetBtn').addEventListener('click', resetAdjust);
 
-document.getElementById('photoInput').addEventListener('change', e => {
+$('photoInput').addEventListener('change', e => {
   const f = e.target.files[0];
   if (!f) return;
   if (srcUrl) URL.revokeObjectURL(srcUrl);
@@ -155,19 +246,101 @@ document.getElementById('photoInput').addEventListener('change', e => {
   const im = new Image();
   im.onload = () => {
     srcImg = im;
-    document.getElementById('photoName').textContent = f.name;
-    document.getElementById('editor').style.display = 'flex';
+    $('photoName').textContent = '✓ ' + f.name;
+    show('editor', true);
     btn.disabled = false;
-    resetAdjust();
+    setAspect(); resetAdjust();
   };
   im.src = srcUrl;
 });
-document.getElementById('musicInput').addEventListener('change', e => {
-  const f = e.target.files[0];
-  if (!f) return;
+
+/* ================= MUSIC: choose source, trim, volume, mute ================= */
+const audio = new Audio();
+audio.loop = false; audio.preload = 'auto'; audio.volume = 0.9;
+let musicUrl = null, hasMusic = false, trimS = 0, trimE = 0;
+
+// stages: 'add' (just the button) | 'choice' (device / link) | 'link' | 'loaded' (trim controls)
+function musicStage(s) {
+  show('addMusic', s === 'add'); $('addMusic').style.display = s === 'add' ? 'flex' : 'none';
+  show('musicChoice', s === 'choice'); show('linkBox', s === 'link'); show('trimBox', s === 'loaded');
+}
+musicStage('add');
+$('addMusic').addEventListener('click', () => musicStage('choice'));
+$('cancelChoice').addEventListener('click', () => musicStage('add'));
+$('optDevice').addEventListener('click', () => $('musicInput').click());
+$('optLink').addEventListener('click', () => { musicStage('link'); $('urlInput').focus(); });
+$('cancelLink').addEventListener('click', () => musicStage('choice'));
+
+function loadMusic(src, name, isBlob) {
   if (musicUrl) URL.revokeObjectURL(musicUrl);
-  musicUrl = URL.createObjectURL(f);
-  document.getElementById('musicName').textContent = f.name;
+  musicUrl = isBlob ? src : null;
+  audio.pause(); audio.src = src; audio.load();
+  audio.onloadedmetadata = () => {
+    const d = isFinite(audio.duration) ? audio.duration : 0;
+    if (!d) return audio.onerror();
+    hasMusic = true;
+    ['tStart', 'tEnd'].forEach(id => $(id).max = d.toFixed(1));
+    $('tStart').value = 0; $('tEnd').value = d.toFixed(1);
+    syncTrim();
+    $('musicName').textContent = name;
+    musicStage('loaded');
+  };
+  audio.onerror = () => {
+    hasMusic = false; musicStage(isBlob ? 'choice' : 'link');
+    alert("Couldn't load that audio. Try another file, or a direct audio link.");
+  };
+}
+function syncTrim() {
+  let s = +$('tStart').value, e = +$('tEnd').value;
+  if (e - s < 1) { if (document.activeElement === $('tStart')) s = Math.max(0, e - 1); else e = Math.min(+$('tEnd').max, s + 1); }
+  $('tStart').value = s; $('tEnd').value = e;
+  trimS = s; trimE = e;
+  $('tStartV').textContent = fmt(s); $('tEndV').textContent = fmt(e);
+}
+['tStart', 'tEnd'].forEach(id => $(id).addEventListener('input', () => {
+  syncTrim();
+  if (id === 'tStart' && !audio.paused) audio.currentTime = trimS;
+}));
+$('vol').addEventListener('input', e => { audio.volume = e.target.value / 100; $('volV').textContent = e.target.value + '%'; });
+
+// keep playback inside the trimmed range (loops the clip)
+setInterval(() => {
+  if (!hasMusic || audio.paused) return;
+  if (audio.currentTime >= trimE - 0.05 || audio.currentTime < trimS - 0.3) audio.currentTime = trimS;
+}, 80);
+
+$('musicInput').addEventListener('change', e => {
+  const f = e.target.files[0];
+  if (f) loadMusic(URL.createObjectURL(f), f.name, true);
+});
+$('urlBtn').addEventListener('click', () => {
+  const u = $('urlInput').value.trim();
+  if (!/^https?:\/\//i.test(u)) return alert('Paste a full link starting with https://');
+  if (/youtube\.com|youtu\.be|jiosaavn\.com|spotify\.com/i.test(u))
+    return alert("That site doesn't allow its audio to be played in other pages.\nDownload the song you own and use “From my device”, or use a direct .mp3 link.");
+  loadMusic(u, u.split('/').pop().split('?')[0] || 'online audio', false);
+});
+$('prevBtn').addEventListener('click', () => {
+  if (!audio.paused) { audio.pause(); $('prevBtn').textContent = '▶ Preview clip'; return; }
+  audio.muted = false; audio.currentTime = trimS; audio.play();
+  $('prevBtn').textContent = '⏸ Stop preview';
+});
+$('rmMusic').addEventListener('click', clearMusic);
+function clearMusic() {
+  audio.pause(); audio.removeAttribute('src'); audio.load();
+  if (musicUrl) URL.revokeObjectURL(musicUrl);
+  musicUrl = null; hasMusic = false;
+  $('musicName').textContent = 'no music';
+  $('musicInput').value = ''; $('urlInput').value = '';
+  $('prevBtn').textContent = '▶ Preview clip';
+  musicStage('add');
+}
+
+/* ================= ANIMATION SETTINGS ================= */
+$('speed').addEventListener('input', e => $('speedV').textContent = (e.target.value / 100).toFixed(1) + '×');
+$('hold').addEventListener('input', e => $('holdV').textContent = e.target.value + 's');
+$('forever').addEventListener('change', e => {
+  $('hold').disabled = e.target.checked; $('holdRow').style.opacity = e.target.checked ? .4 : 1;
 });
 
 /* ================= ANIMATION ================= */
@@ -194,7 +367,7 @@ function buildTargets(im) {
   return pts;
 }
 
-let particles = [], startTime = 0, running = false, N = 0;
+let particles = [], startTime = 0, running = false, N = 0, speed = 1, holdSecs = 0, forever = true;
 
 function initParticles(targets) {
   N = targets.length;
@@ -214,7 +387,10 @@ const T_STREAM = 2.2, T_SPHERE = 5.2, T_MORPH = 7.4;
 
 function frame(now) {
   if (!running) return;
-  const t = (now - startTime) / 1000;
+  const real = (now - startTime) / 1000;
+  const t = real * speed;
+  if (!forever && real > T_MORPH / speed + holdSecs) { endShow(); return; }
+
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
   const R = Math.min(W, H) * 0.26, cx = W / 2, cy = H / 2, rot = t * 0.9;
 
@@ -247,7 +423,7 @@ function frame(now) {
       y = spY + (p.ty - spY) * k + Math.sin(p.seed) * arc;
       r = spR + (p.tr - spR) * k; a = 0.9;
     } else {
-      const shimmer = 0.85 + 0.15 * Math.sin(t * 2.5 + p.seed * 5);
+      const shimmer = 0.85 + 0.15 * Math.sin(real * 2.5 + p.seed * 5);
       x = p.tx; y = p.ty; r = p.tr * shimmer; a = 0.95;
     }
     const L = Math.round(150 + 105 * p.lum);
@@ -257,54 +433,58 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
-let audio = null;
-function playMusic() {
-  if (!musicUrl) return;
-  if (audio) audio.pause();
-  audio = new Audio(musicUrl);
-  audio.loop = true; audio.volume = 0.9;
-  audio.play().catch(e => console.warn('Music not played:', e.message));
-}
+function updateMuteBtn() { $('muteBtn').textContent = audio.muted ? '🔇 Sound off' : '🔊 Sound on'; }
+$('muteBtn').addEventListener('click', () => { audio.muted = !audio.muted; updateMuteBtn(); });
+$('replayBtn').addEventListener('click', startShow);
+$('backBtn').addEventListener('click', endShow);
 
-btn.addEventListener('click', () => {
+function startShow() {
   if (!srcImg) return;
+  speed = $('speed').value / 100;
+  forever = $('forever').checked; holdSecs = +$('hold').value;
+
   outputCanvas = document.createElement('canvas');
-  outputCanvas.width = 600; outputCanvas.height = 800;
-  drawAdjusted(outputCanvas, 600, 800);          // cropped + adjusted photo
+  outputCanvas.width = 600; outputCanvas.height = Math.round(600 * EH / EW);
+  drawAdjusted(outputCanvas, outputCanvas.width, outputCanvas.height);   // cropped + adjusted photo
 
   initParticles(buildTargets(outputCanvas));
-  ui.style.display = 'none';
+  ui.style.display = 'none'; ctrl.style.display = 'flex';
   cap1.textContent = 'My brain at 2am'; cap2.textContent = "let's do something unnecessary..";
   cap.style.opacity = 1;
-  playMusic();
+
+  $('prevBtn').textContent = '▶ Preview clip';
+  if (hasMusic) { audio.currentTime = trimS; audio.play().catch(e => console.warn('Music not played:', e.message)); }
+  updateMuteBtn();
   running = true;
   startTime = performance.now();
   requestAnimationFrame(frame);
-  setTimeout(() => { ui.style.display = 'flex'; btn.textContent = 'Run again'; }, 10000);
-});
+}
+function endShow() {
+  running = false; audio.pause();
+  ctrl.style.display = 'none'; cap.style.opacity = 0;
+  ui.style.display = 'flex'; btn.textContent = '✨ Run again';
+}
+btn.addEventListener('click', startShow);
 
 /* ================= PRIVACY: wipe everything ================= */
 function wipeAll() {
   running = false;
-  if (audio) { audio.pause(); audio.src = ''; audio = null; }
+  clearMusic();
   if (srcUrl) URL.revokeObjectURL(srcUrl);
-  if (musicUrl) URL.revokeObjectURL(musicUrl);
-  srcUrl = musicUrl = srcImg = outputCanvas = null;
+  srcUrl = srcImg = outputCanvas = null;
   particles = [];
-  ectx.clearRect(0, 0, EW, EH);
+  ectx.clearRect(0, 0, ec.width, ec.height);
   ctx.clearRect(0, 0, W, H);
-  document.getElementById('photoInput').value = '';
-  document.getElementById('musicInput').value = '';
-  document.getElementById('photoName').textContent = 'no photo selected';
-  document.getElementById('musicName').textContent = 'no music';
-  document.getElementById('editor').style.display = 'none';
-  btn.disabled = true; btn.textContent = 'Run';
+  $('photoInput').value = '';
+  $('photoName').textContent = 'no photo selected';
+  show('editor', false);
+  btn.disabled = true; btn.textContent = '✨ Run';
 }
-document.getElementById('clearBtn').addEventListener('click', () => {
-  wipeAll(); cap.style.opacity = 0; ui.style.display = 'flex';
+$('clearBtn').addEventListener('click', () => {
+  wipeAll(); cap.style.opacity = 0; ctrl.style.display = 'none'; ui.style.display = 'flex';
 });
-window.addEventListener('pagehide', wipeAll);                         // tab closed / navigated away
-window.addEventListener('pageshow', e => { if (e.persisted) location.reload(); });  // back/forward cache
+window.addEventListener('pagehide', wipeAll);
+window.addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
 </script>
 </body>
 </html>
