@@ -1,40 +1,76 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
 <title>Particle Portrait</title>
 <style>
   html, body { margin:0; height:100%; background:#000; color:#fff;
                font-family: system-ui, sans-serif; overflow:hidden; }
   #wrap { position:relative; width:100%; height:100%; }
-  canvas { position:absolute; inset:0; width:100%; height:100%; }
-  #runBtn {
-    position:absolute; left:50%; bottom:40px; transform:translateX(-50%);
-    background:#1a73e8; color:#fff; border:none; border-radius:30px;
-    padding:14px 46px; font-size:20px; font-weight:600; cursor:pointer;
-    box-shadow:0 4px 18px rgba(26,115,232,.55); z-index:5;
-  }
-  #runBtn:hover { background:#1666d0; }
-  #runBtn:disabled { opacity:.5; cursor:default; }
+  #c { position:absolute; inset:0; width:100%; height:100%; }
   #caption { position:absolute; top:6%; width:100%; text-align:center;
-             font-size:26px; font-weight:800; letter-spacing:.5px;
-             opacity:0; transition:opacity .6s; z-index:4; }
+             font-size:26px; font-weight:800; opacity:0; transition:opacity .6s; z-index:4; }
   #caption small { display:block; font-size:14px; color:#b6ff3b; font-weight:600; }
+
+  #ui { position:absolute; inset:0; z-index:5; display:flex; flex-direction:column;
+        align-items:center; justify-content:center; gap:10px; padding:12px;
+        background:rgba(0,0,0,.88); overflow-y:auto; }
+  .pick { display:inline-block; background:#222; border:1px solid #555; border-radius:20px;
+          padding:8px 18px; cursor:pointer; font-size:14px; }
+  .pick:hover { background:#333; }
+  .fname { color:#999; font-size:12px; margin:0 6px; }
+  #editor { display:none; flex-direction:column; align-items:center; gap:6px; }
+  #ec { width:min(300px,70vw); aspect-ratio:3/4; background:#111; border:2px solid #1a73e8;
+        border-radius:8px; touch-action:none; cursor:grab; }
+  #ec:active { cursor:grabbing; }
+  .hint { font-size:12px; color:#aaa; }
+  .row { display:flex; align-items:center; gap:8px; font-size:13px; width:min(300px,80vw); }
+  .row span { width:78px; } .row input { flex:1; }
+  .small { background:none; color:#9ab; border:1px solid #456; border-radius:14px;
+           padding:4px 12px; font-size:12px; cursor:pointer; }
+  #runBtn { background:#1a73e8; color:#fff; border:none; border-radius:30px;
+            padding:14px 46px; font-size:20px; font-weight:600; cursor:pointer;
+            box-shadow:0 4px 18px rgba(26,115,232,.55); margin-top:6px; }
+  #runBtn:hover { background:#1666d0; }
+  #runBtn:disabled { opacity:.4; cursor:default; box-shadow:none; }
 </style>
 </head>
 <body>
 <div id="wrap">
   <canvas id="c"></canvas>
   <div id="caption"><span id="cap1"></span><small id="cap2"></small></div>
-  <button id="runBtn">Run</button>
+
+  <div id="ui">
+    <div>
+      <label class="pick">1. Choose photo<input type="file" id="photoInput" accept="image/*" hidden></label>
+      <label class="pick">Add music (optional)<input type="file" id="musicInput" accept="audio/*" hidden></label>
+    </div>
+    <div><span class="fname" id="photoName">no photo selected</span>
+         <span class="fname" id="musicName">no music</span></div>
+
+    <div id="editor">
+      <canvas id="ec" width="300" height="400"></canvas>
+      <div class="hint">Drag to move the photo, use the sliders to adjust</div>
+      <div class="row"><span>Zoom</span><input type="range" id="zoom" min="50" max="400" value="100"></div>
+      <div class="row"><span>Brightness</span><input type="range" id="bri" min="40" max="200" value="100"></div>
+      <div class="row"><span>Contrast</span><input type="range" id="con" min="40" max="220" value="100"></div>
+      <div>
+        <button class="small" id="resetBtn">Reset</button>
+        <button class="small" id="clearBtn">Clear photo &amp; music</button>
+      </div>
+    </div>
+
+    <button id="runBtn" disabled>Run</button>
+  </div>
 </div>
 
 <script>
 const canvas = document.getElementById('c');
 const ctx = canvas.getContext('2d');
 const btn = document.getElementById('runBtn');
+const ui = document.getElementById('ui');
 const cap = document.getElementById('caption');
 const cap1 = document.getElementById('cap1');
 const cap2 = document.getElementById('cap2');
@@ -52,36 +88,89 @@ resize();
 const ease = t => t < .5 ? 4*t*t*t : 1 - Math.pow(-2*t + 2, 3) / 2;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
-// ====== CONFIG: just replace image.jpg with your own picture ======
-const IMAGE = 'image.jpg';
-// Optional crop as fractions of the image (0-1). Use null for no crop.
-// Example: { x: 0.1, y: 0.0, w: 0.8, h: 0.7 }
-const CROP = null;
-// Music: put your audio file next to index.html with this name (set null for no music)
-const MUSIC = 'music.mp3';
-const MUSIC_START = 0;   // start the song from this second
-const MUSIC_VOLUME = 0.9;
-// ==================================================================
+/* ================= PHOTO EDITOR (all in browser memory) ================= */
+const EW = 300, EH = 400;
+const ec = document.getElementById('ec');
+const ectx = ec.getContext('2d', { willReadFrequently: true });
+const zoomEl = document.getElementById('zoom');
+const briEl = document.getElementById('bri');
+const conEl = document.getElementById('con');
 
-function loadImage() {
-  return new Promise((res, rej) => {
-    const im = new Image();
-    im.onload = () => {
-      if (!CROP) return res(im);
-      const c = document.createElement('canvas');
-      const sx = CROP.x * im.width, sy = CROP.y * im.height;
-      c.width = CROP.w * im.width; c.height = CROP.h * im.height;
-      c.getContext('2d').drawImage(im, sx, sy, c.width, c.height, 0, 0, c.width, c.height);
-      const out = new Image();
-      out.onload = () => res(out);
-      out.src = c.toDataURL();
-    };
-    im.onerror = () => rej(new Error('Could not load ' + IMAGE));
-    im.src = IMAGE + '?' + Date.now();
-  });
+let srcImg = null, srcUrl = null, musicUrl = null;
+let ox = 0, oy = 0;            // pan offset (in editor pixels)
+let outputCanvas = null;       // final cropped+adjusted image used by the animation
+
+function drawAdjusted(target, w, h) {
+  const k = w / EW;
+  const c = target.getContext('2d', { willReadFrequently: true });
+  c.fillStyle = '#000'; c.fillRect(0, 0, w, h);
+  if (!srcImg) return;
+  const base = Math.max(EW / srcImg.width, EH / srcImg.height);
+  const s = base * (zoomEl.value / 100) * k;
+  const dw = srcImg.width * s, dh = srcImg.height * s;
+  c.drawImage(srcImg, w / 2 + ox * k - dw / 2, h / 2 + oy * k - dh / 2, dw, dh);
+
+  const bri = briEl.value / 100, con = conEl.value / 100;
+  if (bri !== 1 || con !== 1) {
+    const id = c.getImageData(0, 0, w, h), d = id.data;
+    for (let i = 0; i < d.length; i += 4) {
+      for (let j = 0; j < 3; j++) {
+        d[i + j] = clamp(((d[i + j] - 128) * con + 128) * bri, 0, 255);
+      }
+    }
+    c.putImageData(id, 0, 0);
+  }
 }
+const redraw = () => drawAdjusted(ec, EW, EH);
+[zoomEl, briEl, conEl].forEach(el => el.addEventListener('input', redraw));
 
-// Turn the image into dot targets (grid of dots, size by brightness)
+// drag to pan
+let drag = null;
+ec.addEventListener('pointerdown', e => {
+  ec.setPointerCapture(e.pointerId);
+  drag = { x: e.clientX, y: e.clientY, ox, oy };
+});
+ec.addEventListener('pointermove', e => {
+  if (!drag) return;
+  const r = ec.getBoundingClientRect();
+  ox = drag.ox + (e.clientX - drag.x) * (EW / r.width);
+  oy = drag.oy + (e.clientY - drag.y) * (EH / r.height);
+  redraw();
+});
+['pointerup', 'pointercancel'].forEach(t => ec.addEventListener(t, () => drag = null));
+ec.addEventListener('wheel', e => {
+  e.preventDefault();
+  zoomEl.value = clamp(+zoomEl.value - e.deltaY * 0.2, 50, 400);
+  redraw();
+}, { passive: false });
+
+function resetAdjust() { ox = oy = 0; zoomEl.value = 100; briEl.value = 100; conEl.value = 100; redraw(); }
+document.getElementById('resetBtn').addEventListener('click', resetAdjust);
+
+document.getElementById('photoInput').addEventListener('change', e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  if (srcUrl) URL.revokeObjectURL(srcUrl);
+  srcUrl = URL.createObjectURL(f);
+  const im = new Image();
+  im.onload = () => {
+    srcImg = im;
+    document.getElementById('photoName').textContent = f.name;
+    document.getElementById('editor').style.display = 'flex';
+    btn.disabled = false;
+    resetAdjust();
+  };
+  im.src = srcUrl;
+});
+document.getElementById('musicInput').addEventListener('change', e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  if (musicUrl) URL.revokeObjectURL(musicUrl);
+  musicUrl = URL.createObjectURL(f);
+  document.getElementById('musicName').textContent = f.name;
+});
+
+/* ================= ANIMATION ================= */
 function buildTargets(im) {
   const maxH = H * 0.72, maxW = W * 0.9;
   const sc = Math.min(maxW / im.width, maxH / im.height);
@@ -93,20 +182,13 @@ function buildTargets(im) {
   const data = oc.getImageData(0, 0, dw, dh).data;
 
   const step = Math.max(5, Math.round(Math.min(dw, dh) / 70));
-  const ox = (W - dw) / 2, oy = (H - dh) / 2 + 10;
+  const px = (W - dw) / 2, py = (H - dh) / 2 + 10;
   const pts = [];
   for (let y = 0; y < dh; y += step) {
     for (let x = 0; x < dw; x += step) {
       const i = (y * dw + x) * 4;
-      const r = data[i], g = data[i+1], b = data[i+2];
-      const lum = (0.299*r + 0.587*g + 0.114*b) / 255;
-      if (lum > 0.16) {
-        pts.push({
-          x: ox + x, y: oy + y,
-          r: Math.max(0.6, lum * step * 0.55),
-          lum
-        });
-      }
+      const lum = (0.299*data[i] + 0.587*data[i+1] + 0.114*data[i+2]) / 255;
+      if (lum > 0.16) pts.push({ x: px + x, y: py + y, r: Math.max(0.6, lum * step * 0.55), lum });
     }
   }
   return pts;
@@ -117,53 +199,38 @@ let particles = [], startTime = 0, running = false, N = 0;
 function initParticles(targets) {
   N = targets.length;
   particles = targets.map((t, k) => {
-    // sphere position (fibonacci sphere)
     const phi = Math.acos(1 - 2 * (k + .5) / N);
     const theta = Math.PI * (1 + Math.sqrt(5)) * (k + .5);
     return {
       tx: t.x, ty: t.y, tr: t.r, lum: t.lum,
-      sx: Math.sin(phi) * Math.cos(theta),
-      sy: Math.sin(phi) * Math.sin(theta),
-      sz: Math.cos(phi),
-      // start: scattered stream along a diagonal band
-      ax: (Math.random() * 1.4 - .2) * W,
-      ay: H * (0.15 + Math.random() * .7),
-      seed: Math.random() * Math.PI * 2,
-      px: 0, py: 0, pr: 1
+      sx: Math.sin(phi) * Math.cos(theta), sy: Math.sin(phi) * Math.sin(theta), sz: Math.cos(phi),
+      ax: (Math.random() * 1.4 - .2) * W, ay: H * (0.15 + Math.random() * .7),
+      seed: Math.random() * Math.PI * 2
     };
   });
 }
 
-// Timeline (seconds)
 const T_STREAM = 2.2, T_SPHERE = 5.2, T_MORPH = 7.4;
 
 function frame(now) {
   if (!running) return;
   const t = (now - startTime) / 1000;
-  ctx.clearRect(0, 0, W, H);
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+  const R = Math.min(W, H) * 0.26, cx = W / 2, cy = H / 2, rot = t * 0.9;
 
-  const R = Math.min(W, H) * 0.26;
-  const cx = W / 2, cy = H / 2;
-  const rot = t * 0.9;
-
-  // captions
-  if (t < 0.1) { cap1.textContent = 'My brain at 2am'; cap2.textContent = "let's do something unnecessary.."; cap.style.opacity = 1; }
-  if (t > T_STREAM - .2 && cap1.textContent !== 'And somehow') { cap1.textContent = 'And somehow'; cap2.textContent = 'it turned interesting..'; }
+  if (t > T_STREAM - .2 && cap1.textContent !== 'And somehow') {
+    cap1.textContent = 'And somehow'; cap2.textContent = 'it turned interesting..';
+  }
 
   for (const p of particles) {
-    // 1) streaming scatter
     const flow = (t * 120 + p.seed * 80) % (W * 1.4);
     const stX = (p.ax + flow * 0.6) % (W * 1.2) - W * .1;
     const stY = p.ay + Math.sin(t * 2 + p.seed * 3) * 40 + (stX - W / 2) * 0.25;
 
-    // 2) rotating sphere
     const cr = Math.cos(rot), sr = Math.sin(rot);
-    const x3 = p.sx * cr + p.sz * sr;
-    const z3 = -p.sx * sr + p.sz * cr;
+    const x3 = p.sx * cr + p.sz * sr, z3 = -p.sx * sr + p.sz * cr;
     const persp = 1 / (1.6 - z3 * 0.5);
-    const spX = cx + x3 * R * persp * 1.6;
-    const spY = cy + p.sy * R * persp * 1.6;
+    const spX = cx + x3 * R * persp * 1.6, spY = cy + p.sy * R * persp * 1.6;
     const spR = (0.5 + 1.2 * (z3 + 1) / 2) * 1.6;
 
     let x, y, r, a;
@@ -172,11 +239,9 @@ function frame(now) {
       x = stX; y = stY; r = 1.3; a = 0.35 + 0.5 * k;
     } else if (t < T_SPHERE) {
       const k = ease(clamp((t - T_STREAM) / 1.4, 0, 1));
-      x = stX + (spX - stX) * k; y = stY + (spY - stY) * k;
-      r = 1.3 + (spR - 1.3) * k; a = 0.9;
+      x = stX + (spX - stX) * k; y = stY + (spY - stY) * k; r = 1.3 + (spR - 1.3) * k; a = 0.9;
     } else if (t < T_MORPH) {
       const k = ease(clamp((t - T_SPHERE) / (T_MORPH - T_SPHERE), 0, 1));
-      // little burst arc while travelling
       const arc = Math.sin(k * Math.PI) * 60;
       x = spX + (p.tx - spX) * k + Math.cos(p.seed) * arc;
       y = spY + (p.ty - spY) * k + Math.sin(p.seed) * arc;
@@ -185,37 +250,61 @@ function frame(now) {
       const shimmer = 0.85 + 0.15 * Math.sin(t * 2.5 + p.seed * 5);
       x = p.tx; y = p.ty; r = p.tr * shimmer; a = 0.95;
     }
-
-    // warm pink/peach colour, brighter where the image is bright
     const L = Math.round(150 + 105 * p.lum);
     ctx.fillStyle = `rgba(${L}, ${Math.round(L * 0.68)}, ${Math.round(L * 0.62)}, ${a})`;
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
   }
-
   requestAnimationFrame(frame);
 }
 
 let audio = null;
 function playMusic() {
-  if (!MUSIC) return;
-  if (!audio) { audio = new Audio(MUSIC); audio.loop = true; audio.volume = MUSIC_VOLUME; }
-  audio.currentTime = MUSIC_START;
+  if (!musicUrl) return;
+  if (audio) audio.pause();
+  audio = new Audio(musicUrl);
+  audio.loop = true; audio.volume = 0.9;
   audio.play().catch(e => console.warn('Music not played:', e.message));
 }
 
-btn.addEventListener('click', async () => {
-  btn.disabled = true;
-  playMusic();   // starts on the click, so browsers allow sound
-  const im = await loadImage();
-  const targets = buildTargets(im);
-  initParticles(targets);
+btn.addEventListener('click', () => {
+  if (!srcImg) return;
+  outputCanvas = document.createElement('canvas');
+  outputCanvas.width = 600; outputCanvas.height = 800;
+  drawAdjusted(outputCanvas, 600, 800);          // cropped + adjusted photo
+
+  initParticles(buildTargets(outputCanvas));
+  ui.style.display = 'none';
+  cap1.textContent = 'My brain at 2am'; cap2.textContent = "let's do something unnecessary..";
+  cap.style.opacity = 1;
+  playMusic();
   running = true;
   startTime = performance.now();
   requestAnimationFrame(frame);
-  setTimeout(() => { btn.disabled = false; btn.textContent = 'Run again'; }, 8000);
+  setTimeout(() => { ui.style.display = 'flex'; btn.textContent = 'Run again'; }, 10000);
 });
+
+/* ================= PRIVACY: wipe everything ================= */
+function wipeAll() {
+  running = false;
+  if (audio) { audio.pause(); audio.src = ''; audio = null; }
+  if (srcUrl) URL.revokeObjectURL(srcUrl);
+  if (musicUrl) URL.revokeObjectURL(musicUrl);
+  srcUrl = musicUrl = srcImg = outputCanvas = null;
+  particles = [];
+  ectx.clearRect(0, 0, EW, EH);
+  ctx.clearRect(0, 0, W, H);
+  document.getElementById('photoInput').value = '';
+  document.getElementById('musicInput').value = '';
+  document.getElementById('photoName').textContent = 'no photo selected';
+  document.getElementById('musicName').textContent = 'no music';
+  document.getElementById('editor').style.display = 'none';
+  btn.disabled = true; btn.textContent = 'Run';
+}
+document.getElementById('clearBtn').addEventListener('click', () => {
+  wipeAll(); cap.style.opacity = 0; ui.style.display = 'flex';
+});
+window.addEventListener('pagehide', wipeAll);                         // tab closed / navigated away
+window.addEventListener('pageshow', e => { if (e.persisted) location.reload(); });  // back/forward cache
 </script>
 </body>
 </html>
