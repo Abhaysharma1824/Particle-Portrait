@@ -76,6 +76,10 @@
   #runBtn:hover { transform:translateY(-2px); box-shadow:0 12px 34px rgba(34,211,238,.45); }
   #runBtn:disabled { opacity:.35; cursor:default; box-shadow:none; transform:none; }
   #clearBtn { align-self:center; }
+  .col { display:flex; flex-direction:column; gap:8px; }
+  input[type=color] { width:46px; height:38px; padding:0; border:1px solid var(--line); border-radius:10px; background:none; cursor:pointer; }
+  #customCol { flex:1; }
+  #blendList { display:flex; gap:8px; flex-wrap:wrap; justify-content:center; }
 </style>
 </head>
 <body>
@@ -147,9 +151,29 @@
     <!-- 3. ANIMATION -->
     <section class="panel">
       <div class="head"><div class="num">3</div><h3>Animation</h3></div>
-      <div class="row"><span>Colours</span><select id="colorMode"><option value="orig" selected>Photo's original colours</option><option value="warm">Warm peach tint</option></select></div>
+      <div class="row"><span>Style</span><select id="animStyle">
+        <option value="sphere" selected>Sphere → portrait</option>
+        <option value="heart">Heart → portrait ❤</option>
+        <option value="vortex">Galaxy vortex</option>
+        <option value="explode">Burst &amp; reassemble</option>
+        <option value="rain">Digital rain (best with 0/1)</option>
+        <option value="scan">Scanner reveal</option>
+        <option value="wave">Ripple reveal</option>
+        <option value="glitch">Glitch reveal</option></select></div>
+      <div class="row"><span>Colours</span><select id="colorMode">
+        <option value="orig" selected>Photo's original colours</option>
+        <option value="custom">Custom colour (colour picker)</option>
+        <option value="blend">Colour blend (mix several)</option>
+        <option value="warm">Warm peach tint</option></select></div>
+      <div id="customRow" class="row hide"><span>Pick colour</span><input type="color" id="customCol" value="#ff5fa2"></div>
+      <div id="blendBox" class="col hide">
+        <div id="blendList"></div>
+        <div class="chips"><button class="chip" id="addCol">+ Add colour</button><button class="chip" id="delCol">− Remove colour</button></div>
+        <div class="row"><span>Blend by</span><select id="blendBy"><option value="lum">Brightness (gradient map)</option><option value="diag">Diagonal sweep</option><option value="rad">Radial (centre → edge)</option></select></div>
+        <div class="hint">Tap a swatch to open the full colour picker. 2 to 6 colours.</div></div>
       <div class="row"><span>Particles</span><select id="shape"><option value="sq" selected>Pixel squares (mosaic)</option><option value="bin">Binary 0 / 1 (matrix)</option><option value="dot">Round dots</option></select></div>
-      <div class="row"><span>Detail</span><input type="range" id="detail" min="40" max="160" value="90"><b id="detailV">90</b></div>
+      <div class="row"><span>Detail</span><input type="range" id="detail" min="40" max="220" value="120"><b id="detailV">120</b></div>
+      <div class="row"><span>Final picture</span><select id="finalMode"><option value="part" selected>Stay as particles</option><option value="sharp">Fade in the sharp photo</option></select></div>
       <div class="row"><span>Speed</span><input type="range" id="speed" min="50" max="250" value="100"><b id="speedV">1.0×</b></div>
       <div class="row"><span>Final portrait</span>
         <label style="font-size:13px;color:#d6dbe8"><input type="checkbox" id="forever" checked style="accent-color:#7c5cff"> stay until I press Back</label></div>
@@ -343,47 +367,68 @@ function clearMusic() {
 /* ================= ANIMATION SETTINGS ================= */
 $('speed').addEventListener('input', e => $('speedV').textContent = (e.target.value / 100).toFixed(1) + '×');
 $('detail').addEventListener('input', e => $('detailV').textContent = e.target.value);
+const BL = ['#ff3d81', '#7c5cff', '#22d3ee', '#ffd166', '#06d6a0', '#ef476f'];
+function addBlend(c) { const i = document.createElement('input'); i.type = 'color'; i.value = c; $('blendList').appendChild(i); }
+BL.slice(0, 3).forEach(addBlend);
+$('addCol').onclick = () => { const n = $('blendList').children.length; if (n < 6) addBlend(BL[n]); };
+$('delCol').onclick = () => { const l = $('blendList'); if (l.children.length > 2) l.lastChild.remove(); };
+$('colorMode').addEventListener('change', () => { const v = $('colorMode').value;
+  $('customRow').classList.toggle('hide', v !== 'custom'); $('blendBox').classList.toggle('hide', v !== 'blend'); });
 $('hold').addEventListener('input', e => $('holdV').textContent = e.target.value + 's');
 $('forever').addEventListener('change', e => {
   $('hold').disabled = e.target.checked; $('holdRow').style.opacity = e.target.checked ? .4 : 1;
 });
 
 /* ================= ANIMATION ================= */
-let colorMode = 'orig', shape = 'sq', DETAIL = 90;
+let colorMode = 'orig', shape = 'sq', DETAIL = 120, animStyle = 'sphere', sharpEnd = false, lay = { px: 0, py: 0, dw: 1, dh: 1, step: 4 };
+const hex2rgb = h => [1, 3, 5].map(i => parseInt(h.substr(i, 2), 16));
+const ramp = (cols, t) => { t = clamp(t, 0, 1) * (cols.length - 1); const i = Math.min(cols.length - 2, Math.floor(t)), f = t - i; return cols[i].map((c, k) => c + (cols[i + 1][k] - c) * f); };
 
 function buildTargets(im) {
-  const maxH = H * 0.72, maxW = W * 0.9;
+  const capSpace = H * 0.06 + 62;                         // caption area at the top; mirrored at the bottom so the picture stays dead-centre
+  const maxH = Math.max(120, H - 2 * capSpace), maxW = W * 0.94;
   const sc = Math.min(maxW / im.width, maxH / im.height);
   const dw = Math.round(im.width * sc), dh = Math.round(im.height * sc);
   const off = document.createElement('canvas');
   off.width = dw; off.height = dh;
   const oc = off.getContext('2d');
+  oc.imageSmoothingQuality = 'high';
   oc.drawImage(im, 0, 0, dw, dh);
   const data = oc.getImageData(0, 0, dw, dh).data;
 
   const step = Math.max(shape === 'bin' ? 8 : 3, Math.round(Math.min(dw, dh) / DETAIL));
-  const px = (W - dw) / 2, py = (H - dh) / 2 + 10;
+  const px = Math.round((W - dw) / 2), py = Math.round((H - dh) / 2);
+  lay = { px, py, dw, dh, step };
   let sum = 0, cnt = 0;                                   // auto-brighten dark photos so details are visible
   for (let q = 0; q < data.length; q += 64) { sum += (0.299*data[q] + 0.587*data[q+1] + 0.114*data[q+2]) / 255; cnt++; }
   const gamma = clamp(Math.log(0.45) / Math.log(Math.max(0.05, sum / cnt)), 0.45, 1);
-  const cut = 0.12;
+  const cut = 0.12, cust = hex2rgb($('customCol').value), by = $('blendBy').value;
+  const bl = [...document.querySelectorAll('#blendList input')].map(i => hex2rgb(i.value));
   const pts = [];
   for (let y = 0; y < dh; y += step) {
     for (let x = 0; x < dw; x += step) {
-      // average the colour of the whole cell so the mosaic is smooth and accurate
-      let r = 0, g = 0, b = 0, n = 0;
+      let r = 0, g = 0, b = 0, n = 0;                     // average the whole cell: smooth + accurate colours
       for (let yy = y; yy < Math.min(y + step, dh); yy++)
         for (let xx = x; xx < Math.min(x + step, dw); xx++) {
           const j = (yy * dw + xx) * 4; r += data[j]; g += data[j+1]; b += data[j+2]; n++;
         }
       r = Math.round(255 * Math.pow(r / n / 255, gamma)); g = Math.round(255 * Math.pow(g / n / 255, gamma)); b = Math.round(255 * Math.pow(b / n / 255, gamma));
       const lum = (0.299*r + 0.587*g + 0.114*b) / 255;
-      if (lum > cut) pts.push({ x: px + x + step / 2, y: py + y + step / 2,
-        r: shape === 'dot' ? Math.max(0.8, step * (0.28 + 0.3 * lum)) : step * 0.52, lum, col: [r, g, b] });
+      if (lum <= cut) continue;
+      let col = [r, g, b];
+      if (colorMode === 'custom') col = ramp([[0, 0, 0], cust, [255, 255, 255]], lum * 1.05);
+      else if (colorMode === 'blend') {
+        if (by === 'lum') col = ramp(bl, lum);
+        else { const tt = by === 'diag' ? (x + y) / (dw + dh) : Math.hypot(x - dw / 2, y - dh / 2) / Math.hypot(dw / 2, dh / 2);
+               col = ramp(bl, tt).map(c => c * clamp(0.35 + 0.9 * lum, 0, 1)); }
+      }
+      pts.push({ x: px + x + step / 2, y: py + y + step / 2, x0: px + x, y0: py + y,
+        r: shape === 'dot' ? Math.max(0.8, step * (0.28 + 0.3 * lum)) : step * 0.52, lum, col: col.map(Math.round) });
     }
   }
   return pts;
 }
+let _rt; addEventListener('resize', () => { clearTimeout(_rt); _rt = setTimeout(() => { if (running && outputCanvas) initParticles(buildTargets(outputCanvas)); }, 150); });
 
 let particles = [], startTime = 0, running = false, N = 0, speed = 1, holdSecs = 0, forever = true;
 
@@ -393,9 +438,10 @@ function initParticles(targets) {
     const phi = Math.acos(1 - 2 * (k + .5) / N);
     const theta = Math.PI * (1 + Math.sqrt(5)) * (k + .5);
     return {
-      tx: t.x, ty: t.y, tr: t.r, lum: t.lum, col: t.col,
+      tx: t.x, ty: t.y, x0: t.x0, y0: t.y0, tr: t.r, lum: t.lum, col: t.col,
       sx: Math.sin(phi) * Math.cos(theta), sy: Math.sin(phi) * Math.sin(theta), sz: Math.cos(phi),
       ax: (Math.random() * 1.4 - .2) * W, ay: H * (0.15 + Math.random() * .7),
+      ang: Math.random() * Math.PI * 2, rr: Math.random() < 0.3 ? 1 : Math.sqrt(Math.random()),
       seed: Math.random() * Math.PI * 2
     };
   });
@@ -411,53 +457,80 @@ function frame(now) {
 
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
   const R = Math.min(W, H) * 0.26, cx = W / 2, cy = H / 2, rot = t * 0.9;
-
   if (t > T_STREAM - .2 && cap1.textContent !== 'And somehow') {
     cap1.textContent = 'And somehow'; cap2.textContent = 'it turned interesting..';
   }
-
+  const reveal = animStyle === 'scan' || animStyle === 'wave' || animStyle === 'glitch';
+  const q = clamp((t - 0.4) / (T_MORPH - 0.4), 0, 1);
+  const half = Math.hypot(lay.dw, lay.dh) / 2;
   let lastFs = 0; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+
   for (const p of particles) {
-    const flow = (t * 120 + p.seed * 80) % (W * 1.4);
-    const stX = (p.ax + flow * 0.6) % (W * 1.2) - W * .1;
-    const stY = p.ay + Math.sin(t * 2 + p.seed * 3) * 40 + (stX - W / 2) * 0.25;
-
-    const cr = Math.cos(rot), sr = Math.sin(rot);
-    const x3 = p.sx * cr + p.sz * sr, z3 = -p.sx * sr + p.sz * cr;
-    const persp = 1 / (1.6 - z3 * 0.5);
-    const spX = cx + x3 * R * persp * 1.6, spY = cy + p.sy * R * persp * 1.6;
-    const spR = (0.5 + 1.2 * (z3 + 1) / 2) * 1.6;
-
-    let x, y, r, a;
-    if (t < T_STREAM) {
-      const k = ease(clamp(t / T_STREAM, 0, 1));
-      x = stX; y = stY; r = 1.3; a = 0.35 + 0.5 * k;
-    } else if (t < T_SPHERE) {
-      const k = ease(clamp((t - T_STREAM) / 1.4, 0, 1));
-      x = stX + (spX - stX) * k; y = stY + (spY - stY) * k; r = 1.3 + (spR - 1.3) * k; a = 0.9;
-    } else if (t < T_MORPH) {
-      const k = ease(clamp((t - T_SPHERE) / (T_MORPH - T_SPHERE), 0, 1));
-      const arc = Math.sin(k * Math.PI) * 60;
-      x = spX + (p.tx - spX) * k + Math.cos(p.seed) * arc;
-      y = spY + (p.ty - spY) * k + Math.sin(p.seed) * arc;
-      r = spR + (p.tr - spR) * k; a = 0.9 + 0.1 * k;
+    let x, y, r, a = 1, crisp = false;
+    if (reveal) {
+      x = p.tx; y = p.ty; r = p.tr; a = 0; crisp = true;
+      if (animStyle === 'scan') { if (p.y0 - lay.py < q * lay.dh * 1.02) a = 1; }
+      else if (animStyle === 'wave') { const d = Math.hypot(p.tx - cx, p.ty - cy) / half; if (d < q * 1.1) { a = 1; r *= 1 + 0.6 * Math.max(0, 1 - (q * 1.1 - d) * 7); crisp = r === p.tr; } }
+      else { const row = Math.floor((p.y0 - lay.py) / (4 * lay.step)), hv = Math.sin(row * 91.7) * .5 + .5;
+             if (hv < q * 1.1) { a = 1; if (q < 1 && Math.sin(row * 13 + real * 40) > 0.6) { x += Math.sin(row * 7.1) * 22; crisp = false; } } }
+      if (a === 0) continue;
     } else {
-      const shimmer = shape !== 'dot' ? 1 : 0.85 + 0.15 * Math.sin(real * 2.5 + p.seed * 5);
-      x = p.tx; y = p.ty; r = p.tr * shimmer; a = 1;
+      const flow = (t * 120 + p.seed * 80) % (W * 1.4);
+      const stX = (p.ax + flow * 0.6) % (W * 1.2) - W * .1;
+      const stY = p.ay + Math.sin(t * 2 + p.seed * 3) * 40 + (stX - W / 2) * 0.25;
+      let fx, fy, fr;                                   // formation shape before the portrait appears
+      if (animStyle === 'heart') {
+        const th = p.ang, k = R * 0.085 * (1 + 0.05 * Math.sin(t * 6));
+        fx = cx + 16 * Math.pow(Math.sin(th), 3) * k * p.rr;
+        fy = cy - (13 * Math.cos(th) - 5 * Math.cos(2 * th) - 2 * Math.cos(3 * th) - Math.cos(4 * th)) * k * p.rr; fr = 1.7;
+      } else if (animStyle === 'vortex') {
+        const rad = R * 1.9 * p.rr, an = p.ang + t * 1.6 / (0.35 + p.rr);
+        fx = cx + Math.cos(an) * rad; fy = cy + Math.sin(an) * rad * 0.55; fr = 1.5;
+      } else if (animStyle === 'explode') {
+        const rad = R * (0.3 + 1.9 * p.rr * (0.55 + 0.45 * Math.sin(t * 2.2)));
+        fx = cx + Math.cos(p.ang) * rad; fy = cy + Math.sin(p.ang) * rad; fr = 1.6;
+      } else if (animStyle === 'rain') {
+        fx = p.tx; fy = ((t * 260 * (0.4 + p.rr) + p.seed * 200) % (H + 60)) - 30; fr = 1.8;
+      } else {
+        const cr = Math.cos(rot), sr = Math.sin(rot), x3 = p.sx * cr + p.sz * sr, z3 = -p.sx * sr + p.sz * cr, persp = 1 / (1.6 - z3 * 0.5);
+        fx = cx + x3 * R * persp * 1.6; fy = cy + p.sy * R * persp * 1.6; fr = (0.5 + 1.2 * (z3 + 1) / 2) * 1.6;
+      }
+      if (t < T_STREAM) {
+        const k = ease(clamp(t / T_STREAM, 0, 1));
+        x = stX; y = stY; r = 1.3; a = 0.35 + 0.5 * k;
+      } else if (t < T_SPHERE) {
+        const k = ease(clamp((t - T_STREAM) / 1.4, 0, 1));
+        x = stX + (fx - stX) * k; y = stY + (fy - stY) * k; r = 1.3 + (fr - 1.3) * k; a = 0.9;
+      } else if (t < T_MORPH) {
+        const k = ease(clamp((t - T_SPHERE) / (T_MORPH - T_SPHERE), 0, 1)), arc = Math.sin(k * Math.PI) * 60;
+        x = fx + (p.tx - fx) * k + Math.cos(p.seed) * arc; y = fy + (p.ty - fy) * k + Math.sin(p.seed) * arc;
+        r = fr + (p.tr - fr) * k; a = 0.9 + 0.1 * k;
+      } else {
+        x = p.tx; y = p.ty; r = shape === 'dot' ? p.tr * (0.85 + 0.15 * Math.sin(real * 2.5 + p.seed * 5)) : p.tr; crisp = true;
+      }
     }
-    if (colorMode === 'orig') {
-      ctx.fillStyle = `rgba(${p.col[0]}, ${p.col[1]}, ${p.col[2]}, ${a})`;
-    } else {
-      const L = Math.round(150 + 105 * p.lum);
-      ctx.fillStyle = `rgba(${L}, ${Math.round(L * 0.68)}, ${Math.round(L * 0.62)}, ${a})`;
-    }
-    if (shape === 'sq') ctx.fillRect(x - r, y - r, r * 2, r * 2);
-    else if (shape === 'bin') {                       // glowing 0 / 1 digits: bright areas = 1, dark areas = 0
+    if (colorMode === 'warm') { const L = Math.round(150 + 105 * p.lum); ctx.fillStyle = `rgba(${L}, ${Math.round(L * 0.68)}, ${Math.round(L * 0.62)}, ${a})`; }
+    else ctx.fillStyle = a >= 1 ? `rgb(${p.col[0]}, ${p.col[1]}, ${p.col[2]})` : `rgba(${p.col[0]}, ${p.col[1]}, ${p.col[2]}, ${a})`;
+
+    if (shape === 'sq') {
+      if (crisp) {                                      // snap to the device-pixel grid: no seams, razor sharp
+        const X0 = Math.round(p.x0 * DPR) / DPR, Y0 = Math.round(p.y0 * DPR) / DPR;
+        ctx.fillRect(X0, Y0, Math.round((p.x0 + lay.step) * DPR) / DPR - X0, Math.round((p.y0 + lay.step) * DPR) / DPR - Y0);
+      } else ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    } else if (shape === 'bin') {                       // bright areas = 1, dark areas = 0
       const fs = Math.max(4, Math.round(r * 2.3));
       if (fs !== lastFs) { ctx.font = `700 ${fs}px "Courier New", monospace`; lastFs = fs; }
-      const one = (p.lum > 0.45) !== (Math.sin(real * 2.2 + p.seed * 40) > 0.985);   // rare flicker, matrix style
+      const one = (p.lum > 0.45) !== (Math.sin(real * 2.2 + p.seed * 40) > 0.985);
       ctx.fillText(one ? '1' : '0', x, y);
     } else { ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); }
+  }
+  if (animStyle === 'scan' && q < 1) {                  // glowing scanner line
+    ctx.save(); ctx.shadowColor = '#5ff'; ctx.shadowBlur = 18; ctx.fillStyle = 'rgba(130,255,235,.95)';
+    ctx.fillRect(lay.px, lay.py + q * lay.dh * 1.02 - 1, lay.dw, 2); ctx.restore();
+  }
+  if (sharpEnd && t > T_MORPH + 0.4) {                  // optional: crossfade to the real, sharp photo
+    ctx.globalAlpha = clamp((t - T_MORPH - 0.4) / 1.6, 0, 1); ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(outputCanvas, lay.px, lay.py, lay.dw, lay.dh); ctx.globalAlpha = 1;
   }
   requestAnimationFrame(frame);
 }
@@ -472,9 +545,10 @@ function startShow() {
   speed = $('speed').value / 100;
   forever = $('forever').checked; holdSecs = +$('hold').value;
   colorMode = $('colorMode').value; shape = $('shape').value; DETAIL = +$('detail').value;
+  animStyle = $('animStyle').value; sharpEnd = $('finalMode').value === 'sharp';
 
   outputCanvas = document.createElement('canvas');
-  outputCanvas.width = 800; outputCanvas.height = Math.round(800 * EH / EW);
+  outputCanvas.width = 1200; outputCanvas.height = Math.round(800 * EH / EW);
   drawAdjusted(outputCanvas, outputCanvas.width, outputCanvas.height);   // cropped + adjusted photo
 
   initParticles(buildTargets(outputCanvas));
@@ -535,7 +609,7 @@ document.head.appendChild(css);
 /* ================= 1. PRIVACY NOTICE + CONSENT ================= */
 const notice = `<ul>
 <li><b>Your photo stays on your device.</b> It is processed inside your browser only. This page has no upload feature, no database and no login.</li>
-<li><b>Nothing is saved.</b> No cookies, localStorage or analytics are used. Refreshing or closing the page erases the photo, crop and music from memory.</li>
+<li><b>Nothing is saved.</b> No cookies, localStorage or analytics are used. Refreshing or closing the page erases the photo, crop and music from memory. The only thing remembered is a tiny “consent given” flag for this tab, so you are not asked again on refresh; it disappears when you close the tab or window.</li>
 <li>Only the pixels are used, so hidden photo data (location, camera, date) is not kept.</li>
 <li><b>Music:</b> files from your device stay local. A direct audio link is fetched by your browser from that website. YouTube, Spotify and SoundCloud songs play through their <b>official embedded players</b>, which load from those companies and are governed by their privacy policies (they may see your IP address or set cookies). YouTube uses its privacy-enhanced mode.</li>
 <li><b>Recording:</b> the optional “Record” button saves a video to your own device only.</li>
@@ -549,11 +623,12 @@ function consent(first) {
    ${first ? '' : '<button class="pbtn alt" id="cWipe">Withdraw consent &amp; erase everything</button>'}</div></div>`);
   document.body.appendChild(o);
   $$('cOk').onchange = e => $$('cYes').disabled = !e.target.checked;
-  $$('cYes').onclick = () => o.remove();
+  $$('cYes').onclick = () => { try { sessionStorage.setItem('pp_consent', '1'); } catch (e) {} o.remove(); };
   $$('cNo').onclick = () => first ? (o.querySelector('.box').innerHTML = '<h2>No problem</h2><p style="color:#cdd5e6">Without consent the app cannot be used. No data was collected. You can close this tab or refresh to review the notice again.</p>') : o.remove();
-  if ($$('cWipe')) $$('cWipe').onclick = () => location.reload();     // reload = everything wiped
+  if ($$('cWipe')) $$('cWipe').onclick = () => { try { sessionStorage.removeItem('pp_consent'); } catch (e) {} location.reload(); };     // reload = everything wiped
 }
-consent(true);
+let _ok = false; try { _ok = sessionStorage.getItem('pp_consent') === '1'; } catch (e) {}
+if (!_ok) consent(true);
 $$('card').appendChild(el('button', { id: 'privLink', textContent: 'Privacy & consent' }));
 $$('privLink').onclick = () => consent(false);
 
@@ -638,6 +713,7 @@ const sec = el('section', { className: 'panel' }, `<div class="head"><div class=
  <div class="row"><span></span><input type="text" id="c2" placeholder="let's do something unnecessary.."></div>
  <div class="row"><span>After morph</span><input type="text" id="c3" placeholder="And somehow"></div>
  <div class="row"><span></span><input type="text" id="c4" placeholder="it turned interesting.."></div>
+ <label class="hint" style="text-align:left"><input type="checkbox" id="autoRec" style="accent-color:#7c5cff"> Auto-record the whole animation from the start and save a video (clean: no buttons)</label>
  <div class="hint">Tint applies on top of the colours. Leave captions blank to keep the original text. Shortcuts while playing: M mute · F fullscreen · Esc back</div>`);
 $$('card').insertBefore(sec, $$('runBtn'));
 $$('theme').onchange = e => canvas.style.filter = e.target.value === 'none' ? '' : e.target.value;
@@ -651,21 +727,52 @@ new MutationObserver(() => {                                   // swap in custom
 const fs = el('button', { textContent: '⛶ Fullscreen' }), rc = el('button', { className: 'rec', textContent: '⏺ Record' });
 ctrl.insertBefore(rc, ctrl.firstChild); ctrl.insertBefore(fs, ctrl.firstChild);
 fs.onclick = () => document.fullscreenElement ? document.exitFullscreen() : $$('wrap').requestFullscreen && $$('wrap').requestFullscreen();
-let rec = null, chunks = [];
-rc.onclick = () => {
-  if (rec) { rec.stop(); return; }
-  if (!window.MediaRecorder) return alert('Recording is not supported in this browser.');
-  rec = new MediaRecorder(canvas.captureStream(30), { mimeType: MediaRecorder.isTypeSupported('video/webm;codecs=vp9') ? 'video/webm;codecs=vp9' : 'video/webm' });
-  chunks = []; rec.ondataavailable = e => chunks.push(e.data);
-  rec.onstop = () => { const a = el('a', { href: URL.createObjectURL(new Blob(chunks, { type: 'video/webm' })), download: 'particle-portrait.webm' }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); rec = null; chunks = []; rc.textContent = '⏺ Record'; };
-  rec.start(); rc.textContent = '⏹ Stop & save';
-};
+css.textContent += `#fsBar{position:absolute;right:16px;bottom:16px;z-index:30;display:none;gap:10px}
+#fsBar button{background:rgba(20,22,35,.82);color:#fff;border:1px solid rgba(255,255,255,.25);border-radius:22px;padding:10px 18px;font-size:14px;cursor:pointer;backdrop-filter:blur(8px)}
+#fsBar button:hover{background:rgba(60,64,90,.9)}
+#wrap:fullscreen #fsBar,#wrap:-webkit-full-screen #fsBar{display:flex}#wrap:fullscreen #ctrl,#wrap:-webkit-full-screen #ctrl{display:none!important}
+#recDot{position:absolute;left:14px;top:14px;z-index:30;display:none;color:#ff5b5b;font:700 13px system-ui;background:rgba(0,0,0,.5);padding:5px 10px;border-radius:14px}`;
+const bar = el('div', { id: 'fsBar' }), rp = el('button', { textContent: '↻ Replay' }), ex = el('button', { textContent: '⤢ Exit fullscreen' });
+bar.append(rp, ex); $$('wrap').appendChild(bar);
+rp.onclick = () => $$('replayBtn').click();                 // same Replay as the normal mode (also re-starts auto-record)
+ex.onclick = () => document.exitFullscreen();
+document.addEventListener('fullscreenchange', () => setTimeout(() => {      // re-measure and re-centre after entering / leaving fullscreen
+  resize(); if (running && outputCanvas) initParticles(buildTargets(outputCanvas)); }, 120));
+const dot = el('div', { id: 'recDot', textContent: '● REC' }); $$('wrap').appendChild(dot);
+
+/* Recording: composes ONLY the animation canvas + captions into a clean video (no buttons, no page UI) */
+let rec = null, chunks = [], recCv = null, recCtx = null;
+function composeRec() {
+  if (!rec) return;
+  const k = recCv.width / W; recCtx.drawImage(canvas, 0, 0, recCv.width, recCv.height);
+  const op = +cap.style.opacity || 0;
+  if (op > 0) { recCtx.save(); recCtx.globalAlpha = op; recCtx.textAlign = 'center'; recCtx.textBaseline = 'alphabetic';
+    recCtx.fillStyle = '#fff'; recCtx.font = `800 ${26 * k}px system-ui,sans-serif`; recCtx.fillText(cap1.textContent, recCv.width / 2, (H * 0.06 + 26) * k);
+    recCtx.fillStyle = '#b6ff3b'; recCtx.font = `600 ${14 * k}px system-ui,sans-serif`; recCtx.fillText(cap2.textContent, recCv.width / 2, (H * 0.06 + 50) * k); recCtx.restore(); }
+}
+function startRec() {
+  if (rec) return; if (!window.MediaRecorder) return alert('Recording is not supported in this browser.');
+  recCv = el('canvas'); recCv.width = canvas.width; recCv.height = canvas.height; recCtx = recCv.getContext('2d');
+  const stream = recCv.captureStream(30);
+  try { if (hasMusic && !ext && audio.captureStream) audio.captureStream().getAudioTracks().forEach(t => stream.addTrack(t)); } catch (e) {}
+  const mt = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp9', 'video/webm'].find(m => MediaRecorder.isTypeSupported(m));
+  rec = new MediaRecorder(stream, { mimeType: mt, videoBitsPerSecond: 10e6 }); chunks = [];
+  rec.ondataavailable = e => e.data.size && chunks.push(e.data);
+  rec.onstop = () => { const a = el('a', { href: URL.createObjectURL(new Blob(chunks, { type: 'video/webm' })), download: 'particle-portrait.webm' }); document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000); rec = null; chunks = []; rc.textContent = '⏺ Record'; dot.style.display = 'none'; };
+  rec.start(500); rc.textContent = '⏹ Stop & save'; dot.style.display = 'block'; composeRec();
+}
+function stopRec() { if (rec && rec.state !== 'inactive') rec.stop(); }
+rc.onclick = () => rec ? stopRec() : startRec();
+const _bf = frame; frame = function (now) { _bf(now); composeRec(); if (!running) stopRec(); };
+const autoRec = () => { if ($$('autoRec').checked && !rec) { startRec(); setTimeout(stopRec, (T_MORPH / speed + (forever ? 4 : holdSecs) + 0.5) * 1000); } };
+$$('runBtn').addEventListener('click', autoRec); $$('replayBtn').addEventListener('click', autoRec); $$('backBtn').addEventListener('click', stopRec);
 addEventListener('keydown', e => {
   if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName) || ctrl.style.display === 'none') return;
   const k = e.key.toLowerCase();
   if (k === 'm') $$('muteBtn').click(); else if (k === 'f') fs.click(); else if (k === 'escape') $$('backBtn').click();
 });
-addEventListener('pagehide', () => { deactivate(); if (rec) rec.stop(); });
+addEventListener('pagehide', () => { deactivate(); stopRec(); });
 
 /* ================= 4. PHONE-STYLE CROP TOOL (free-form, any size) ================= */
 css.textContent += `
